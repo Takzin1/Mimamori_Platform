@@ -5,7 +5,7 @@
   color: #1a3137;
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
-  font-family: "Hiragino Sans", "Yu Gothic", Meiryo, system-ui, sans-serif;
+  font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", Meiryo, system-ui, sans-serif;
   line-height: 1.55;
   font-size: 15px;
 }
@@ -123,3 +123,22 @@
 
 .calendarMonth { margin-top: 12px; }
 .calendarMonth h3 { color: #195b62; margin-bottom: 4px; }
+
+.workspaceSplit { display: grid; grid-template-columns: minmax(160px,.65fr) minmax(0,1.35fr); gap: 16px; margin-top: 8px; }
+.workspaceSplit .heatmap { align-content: start; }
+.workspaceDetail { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.workspaceDetail li { overflow-wrap: anywhere; }
+.fourPanes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.fourPanes > div { border: 1px solid #d8e3e6; border-radius: 6px; padding: 10px; background: #f5f8f9; }
+.fourPanes h3 { margin-bottom: 6px; color: #48636a; }
+.fourPanes p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fourPanes del { color: #8a282c; background: #f9dbdc; }
+.fourPanes ins { color: #175e3a; background: #d5efe0; }
+.mobilePanes { display: none; }
+@media (max-width: 720px) {
+  .workspaceSplit, .fourPanes { grid-template-columns: minmax(0, 1fr); }
+  .workspaceSplit .heatmap { max-height: 230px; }
+  .mobilePanes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+  .mobilePanes [aria-pressed=true] { color: white; background: #17656b; }
+  .fourPanes > div[data-mobile-selected=false] { display: none; }
+}

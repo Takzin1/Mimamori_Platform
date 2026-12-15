@@ -90,6 +90,12 @@ test("OOXML rewrites text across runs preserving style, media, relationship, rev
   const input = await parseDocument(meta, bytes);
   const replacement = input.segments[0].text.replace("30日間", "125日間");
   const revised = await rewriteBytes(input, input.segments[0], replacement);
+  const v4 = await import("../src/lib/regulatory/span");
+  const span = v4.makeSpan("synthetic-patch", input, input.segments[0], replacement, ["reference"], "原文と照合");
+  assert.equal(span.original_span, "30");
+  const bySpan = await rewriteBytes(input, input.segments[0], replacement,
+    v4.checkSpan(span, input, input.segments[0], replacement, ["reference"]));
+  assert.deepEqual(unzipSync(bySpan), unzipSync(revised));
   const oldParts = unzipSync(bytes);
   const currentParts = unzipSync(revised);
   const structure = strFromU8(currentParts["word/document.xml"]);

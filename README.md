@@ -42,7 +42,7 @@ flowchart LR
 Node.js 22以上とnpmを用意してください。合成デモで使うSupabaseの設定値は、起動時の初期化を通すためのダミーです。
 
 ```bash
-git clone --branch integration/mimamori-platform-genesis https://github.com/Takzin1/Mimamori_Platform.git
+git clone --branch feat/regulatory-workspace-phase-iv https://github.com/Takzin1/Mimamori_Platform.git
 cd Mimamori_Platform
 npm ci
 
@@ -79,6 +79,12 @@ PostgreSQL 17の移行試験は `bash scripts/test-regulatory-db.sh` で実行�
 | III | 新規公開8クエリ×8資料、合成10ケース | 公開の候補Recall 1.00、試験方式の最終F1 0.400、同一セットの従来方式は0.842。合成の未変更セグメント保持4/4、未承認の反映0件 |
 
 Phase IIの既報はWeb 77件、AWS 4件が成功し、分析p95は6.50 msから4.42 msでした。Genesisで再実行したPhase IIのp95は全件7.88 ms、増分5.65 msです。Phase IIIでは全件24.03 ms、保存データの復元込み49.06 msでした。公開評価は暫定ラベルを使用し、現場での作業時間は未測定です。 [Phase Iの実装報告](IMPLEMENTATION_REPORT.md) · [Phase II評価](BENCHMARK_REPORT.md) · [Phase III評価](BENCHMARK_REPORT_PHASE_III.md) · [Colab](evaluation/phase-iii/regulatory_v3_colab.ipynb)
+
+### Phase IVの確認キュー（試験）
+
+「確認キューのデモ」では、文書ごとの修正候補・要確認・参考候補を選び、改定前後の制度原文、現行文、修正案を比較できます。短い条項参照は確認対象に残し、修正案は根拠と適用条件が揃う箇所に限ります。
+
+新規公開30組では候補検索Recallが1.00、最終F1が0.667でした。目標の0.85に届かなかったため、従来方式を既定としています。合成4件では未変更箇所をすべて保持し、未承認の反映は0件でした。 [操作ガイド](docs/regulatory/phase-iv/WORKSPACE.md) · [Phase IV評価](BENCHMARK_REPORT_PHASE_IV.md)
 
 ## データ保護と承認
 

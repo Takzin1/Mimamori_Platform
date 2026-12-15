@@ -27,3 +27,12 @@ export async function seedDemo(now: string) {
   }, Buffer.from(doc.text))));
   return workspace;
 }
+
+export async function seedWorkspaceDemo(now: string) {
+  const workspace = await seedDemo(now);
+  workspace.documents.push(await parseDocument({
+    document_id: "shortcut", document_version: "shortcut-v1", title: "職員向けの条項早見表", format: "md",
+    jurisdiction: demoScope.jurisdiction, service: demoScope.services[0], registered_at: now,
+  }, Buffer.from("# 参照先\n\n架空市点検要領 第３条の保存期間を、最新版で確認する。")));
+  return workspace;
+}

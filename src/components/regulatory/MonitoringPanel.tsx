@@ -28,6 +28,7 @@ export function MonitoringPanel({ request }: { request: (body: Record<string, un
       <strong>{item.source === "egov" ? "e-Gov " + item.lawId : item.meta.title}</strong>
       <span>{item.last?.status === "CHANGED" ? "新しい版を取得" : item.last?.status === "UNCHANGED" ? "変更なし" :
         item.last?.status === "ERROR" ? "取得・解析エラー" : "初回確認待ち"}{item.delayed ? " · 遅延" : ""}</span>
+      {item.pendingAnalysis.length > 0 && <span>検出済みの版比較 {item.pendingAnalysis.length}組</span>}
       {item.last?.error && <span>エラー {item.last.error}</span>}
       {item.last?.nextCheckAt && <span>次回確認 {new Date(item.last.nextCheckAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}</span>}
       {item.due && <button className={styles.secondary} onClick={() => fetchWatches(item.id)} disabled={busy}>今すぐ確認</button>}

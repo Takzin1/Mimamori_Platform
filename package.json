@@ -22,6 +22,7 @@
     "evaluate:regulatory:v2": "node --import tsx evaluation/phase-ii/run.ts",
     "poll:regulatory": "node scripts/regulatory-poll.mjs",
     "evaluate:regulatory:v3": "node --import tsx evaluation/phase-iii/run.ts",
+    "evaluate:regulatory:v4": "node --import tsx evaluation/phase-iv/run.ts",
     "validate:regulatory:bedrock": "node --import tsx evaluation/phase-iii/bedrock-smoke.ts"
   },
   "dependencies": {

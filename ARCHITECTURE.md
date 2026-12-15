@@ -31,3 +31,10 @@ DOCXは安全に置換できる段落と書式runに対応します。保護、�
 合成デモはメモリ内の架空データで動作します。GitHub CIはローカルのPostgreSQL、Chromium、合成環境変数を使います。このリポジトリから本番Supabase・AWS・LINEの設定を変更する手順はありません。
 
 Layer Bは将来の構想です。国と自治体の基準がどう適用されるかは、上下関係だけで決めず、委任、例外、経過措置を確認します。 [Phase I API](docs/regulatory/API.md) · [Phase IIの設計](docs/regulatory/phase-ii/ARCHITECTURE.md) · [Phase IIIのAPI](docs/regulatory/phase-iii/ARCHITECTURE.md)
+
+
+## Phase IVの根拠と文字範囲
+
+確認キューは従来方式の候補を引き継ぎ、義務構造化と短い条項参照から得た候補を加えます。修正候補、要確認、参考に分け、順位が低いだけで明示参照を失わないようにします。文書を修正するには、一意な旧条文引用、条項参照、現在の適用条件と人による承認が必要です。
+
+修正範囲は元の段落内のUTF-16座標として管理します。適用時には結合文字の境界、文書全体と範囲のハッシュを検証します。候補の確認状態と監査証跡はPostgreSQLで同じ処理として保存します。差分索引のメモリ再利用は、テナント・利用者・権限ごとに範囲を制限します。 [APIと操作](docs/regulatory/phase-iv/WORKSPACE.md)

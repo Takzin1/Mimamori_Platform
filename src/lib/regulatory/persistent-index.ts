@@ -18,8 +18,9 @@ const signature = (model: string, parser: string, hash: string, terms: z.infer<t
 export interface IndexSession {
   cache: DifferentialCache;
   scope: string;
-  state: "RESTORED" | "COLD" | "INVALID";
+  state: "RESTORED" | "COLD" | "INVALID" | "WARM";
   snapshot?: IndexDocument[];
+  persist?: boolean;
 }
 
 export function restoreIndex(rows: unknown, documents: DocumentVersion[], scope: string, model = INDEX_MODEL): IndexSession {
@@ -69,4 +70,38 @@ export function exportIndex(session: IndexSession, documents: DocumentVersion[])
     if (segments.length !== doc.segments.length) return [];
     return [{ documentId: doc.document_id, documentVersion: doc.document_version, parser, model: INDEX_MODEL, segments }];
   });
+}
+
+/** Each request gets private maps. Publish only after the workspace CAS commits. */
+export class WarmIndex {
+  private readonly entries = new Map<string, { index: IndexSession; expires: number; revision: number }>();
+  constructor(private readonly clock = Date.now, private readonly capacity = 4, private readonly lifetimeMs = 120_000) {}
+
+  read(scope: string): IndexSession | undefined {
+    const row = this.entries.get(scope);
+    if (!row) return;
+    if (row.expires <= this.clock()) {
+      this.entries.delete(scope);
+      return;
+    }
+    const fresh = new DifferentialCache();
+    const from = row.index.cache.forScope(scope);
+    const to = fresh.forScope(scope);
+    to.vectors = new Map(from.vectors);
+    to.versions = new Map(from.versions);
+    return { cache: fresh, scope, state: "WARM" };
+  }
+
+  publish(index: IndexSession, revision: number) {
+    const prior = this.entries.get(index.scope);
+    const size = index.cache.forScope(index.scope).vectors.size;
+    if (!size || size > 6000 || (prior && prior.revision >= revision)) return;
+    this.entries.delete(index.scope);
+    this.entries.set(index.scope, { index, expires: this.clock() + this.lifetimeMs, revision });
+    while (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value!);
+  }
+}
+
+export function indexScope(tenant: string, actor: string, grants: Record<string, unknown>) {
+  return sha(canonical([tenant, actor, INDEX_MODEL, grants]));
 }

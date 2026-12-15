@@ -107,7 +107,7 @@ export function cosineSimilarity(a: readonly number[] | undefined, b: readonly n
 }
 
 export function retrieveImpact(before: Regulation, after: Regulation, documents: DocumentVersion[], day: string, id: string,
-  requested: RetrievalOptions = INTEGRATED_RETRIEVAL): Run {
+  requested: RetrievalOptions = INTEGRATED_RETRIEVAL, observeHybrid?: (run: Run) => void): Run {
   const options = { ...requested };
   const changes = compareVersions(before, after);
   if (changes.length > 150) throw new RegError(422, "DIFF_LIMIT");
@@ -116,6 +116,7 @@ export function retrieveImpact(before: Regulation, after: Regulation, documents:
   const signals = contextualize(documents);
   const graph = options.graph
     ? lexical.withDependencies(before, after, day, id, options.dependencies) : null;
+  if (graph) observeHybrid?.(graph);
   const impacts: Impact[] = [];
   const candidates: CandidateTrace[] = [];
   let complete = true;

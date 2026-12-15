@@ -1,3 +1,4 @@
+import { checkSpan, type EditRange } from "./span";
 import { applicability, compareVersions, exactReference } from "./analysis";
 import { verifyStoredQuote } from "./ingestion";
 import { checkCurrentLaw, regulationAt } from "./temporal";
@@ -66,6 +67,14 @@ export function verifyProposal(workspace: Workspace, proposal: Proposal, date: s
   // Free-form alternatives remain review material until independently grounded.
   if (patch.proposed_text !== expected)
     return result("CONTRADICTION", "REPLACEMENT_OUTSIDE_VERIFIED_QUOTE");
+  if (run.recovery) {
+    const queue = run.recovery.candidates.find(row => row.changeId === change.id && row.segmentId === segment.segment_id &&
+      row.documentId === doc.document_id && row.version === doc.document_version);
+    if (!queue || queue.tier !== 1 || !proposal.span || proposal.span.patch_id !== patch.proposal_id)
+      return result("MISSING_EVIDENCE", "SPAN_EVIDENCE_REQUIRED");
+    try { checkSpan(proposal.span, doc, segment, expected, queue.evidence.map(item => item.id)); }
+    catch { return result("CONTRADICTION", "SPAN_HASH_OR_RANGE"); }
+  } else if (proposal.span) return result("MISSING_EVIDENCE", "SPAN_EVIDENCE_REQUIRED");
   if (doc.format === "pdf") return result("UNSUPPORTED_STRUCTURE", "PDF_ANNOTATION_ONLY");
   if (workspace.documents.findLast(item => item.document_id === doc.document_id)?.document_version !== doc.document_version)
     return result("HUMAN_REVIEW_REQUIRED", "STALE_DOCUMENT");
@@ -89,10 +98,10 @@ export async function verifyIndependent(workspace: Workspace, proposal: Proposal
   }
 }
 
-export async function verifyOutput(doc: DocumentVersion, segmentId: string, replacement: string, version: string) {
+export async function verifyOutput(doc: DocumentVersion, segmentId: string, replacement: string, version: string, range?: EditRange) {
   const segment = doc.segments.find(item => item.segment_id === segmentId);
   if (!segment) throw new RegError(422, "INDEPENDENT_VERIFICATION_BLOCKED");
-  const raw = await rewriteBytes(doc, segment, replacement);
+  const raw = await rewriteBytes(doc, segment, replacement, range);
   const revised = await parseDocument({ document_id: doc.document_id, document_version: version, title: doc.title,
     format: doc.format, jurisdiction: doc.jurisdiction, service: doc.service }, raw);
   if (revised.segments.length !== doc.segments.length || revised.segments.some((part, index) => {
@@ -110,7 +119,9 @@ export async function inspectProposal(workspace: Workspace, proposal: Proposal, 
   const patch = proposal.patch;
   const doc = workspace.documents.find(item => item.document_version === patch.document_version)!;
   try {
-    await verifyOutput(doc, patch.segment_id, patch.proposed_text, "verification-preview");
+    const span = proposal.span;
+    await verifyOutput(doc, patch.segment_id, patch.proposed_text, "verification-preview", span ?
+      { start: span.start_offset, end: span.end_offset, text: span.replacement_span } : undefined);
   } catch (error) {
     if (error instanceof RegError)
       return result("UNSUPPORTED_STRUCTURE", error.code);

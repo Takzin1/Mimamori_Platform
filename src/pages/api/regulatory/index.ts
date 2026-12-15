@@ -1,17 +1,20 @@
+import { operationCost, priceCard } from "@/lib/regulatory/cost";
 import { INDEX_MODEL } from "@/lib/regulatory/analysis";
-import { restoreIndex, type IndexDocument } from "@/lib/regulatory/persistent-index";
+import { indexScope, restoreIndex, WarmIndex, type IndexDocument } from "@/lib/regulatory/persistent-index";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { canView, editor, requireDocument } from "@/lib/regulatory/access";
+import { canView, editor, requireDocument, scopedWorkspace } from "@/lib/regulatory/access";
 import { issueDownload, verifyDownload } from "@/lib/regulatory/download";
-import { seedDemo } from "@/lib/regulatory/demo";
+import { seedDemo, seedWorkspaceDemo } from "@/lib/regulatory/demo";
 import { egovLawId, listEgovRevisions } from "@/lib/regulatory/ingestion";
 import { emptyWorkspace, id, isoDate, jstToday, RegError, latest, type Workspace } from "@/lib/regulatory/model";
 import { auditEvent, commandSchema, execute, must, verifyAudit,
   type Actor, type AuditEvent, type Command } from "@/lib/regulatory/workflow";
 import { analysisJobView } from "@/lib/regulatory/jobs";
+import { candidateDecision, type RecordedDecision } from "@/lib/regulatory/queue";
+import { candidateDetail } from "@/lib/regulatory/workspace-v4";
 import { watchView } from "@/lib/regulatory/monitor";
 import { regulatoryTwin } from "@/lib/regulatory/twin";
 import { simulate } from "@/lib/regulatory/simulation";
@@ -24,10 +27,13 @@ export const config = { maxDuration: 60, api: { bodyParser: { sizeLimit: "3mb" }
 
 const readSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("view"), runId: id.optional() }).strict(),
+  z.object({ action: z.literal("candidate_detail"), runId: id, candidateId: id }).strict(),
+  candidateDecision,
   z.object({ action: z.literal("monitor_view") }).strict(),
   z.object({ action: z.literal("analysis_jobs") }).strict(),
   reviewEvent,
   z.object({ action: z.literal("review_metrics") }).strict(),
+  z.object({ action: z.literal("review_export"), format: z.enum(["json","csv"]) }).strict(),
   z.object({ action: z.literal("timeline"), validOn: isoDate.optional(),
     knownAt: z.iso.datetime({ offset: true }).optional() }).strict(),
   z.object({ action: z.enum(["simulate", "twin"]), pairs: z.array(z.object({ before: id, after: id }).strict()).min(1).max(5),
@@ -39,7 +45,7 @@ const readSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("download_link"), proposalId: id }).strict(),
   z.object({ action: z.literal("signed_download") }).strict(),
   z.object({ action: z.literal("source"), versionId: id }).strict(),
-  z.object({ action: z.literal("demo_start") }).strict(),
+  z.object({ action: z.literal("demo_start"), scenario: z.literal("workspace").optional() }).strict(),
 ]);
 
 interface Snapshot {
@@ -54,15 +60,19 @@ interface Store {
   loadIndex?(): Promise<unknown>;
   saveIndex?(documents: IndexDocument[]): Promise<void>;
   events(revision: number): Promise<AuditEvent[]>;
+  reviewDecisions(runId: string): Promise<RecordedDecision[]>;
+  decide(snapshot: Snapshot, event: AuditEvent, expected: number): Promise<boolean>;
 }
 
 interface DemoSession extends Snapshot {
   events: AuditEvent[];
   expires: number;
+  review: Map<string, RecordedDecision>;
 }
 const demoSessions = new Map<string, DemoSession>();
 const demoActor: Actor = { id: "demo-reviewer", role: "reviewer" };
 const demoLimit = 64;
+const warmIndex = new WarmIndex();
 const demoTtl = 30 * 60 * 1000;
 
 function demoStore(token: string): Store {
@@ -81,6 +91,19 @@ function demoStore(token: string): Store {
       return true;
     },
     async events(revision) { return session.events.slice(0, revision); },
+    async reviewDecisions(runId) {
+      return [...session.review.entries()].filter(([key]) => key.startsWith(runId + ":")).map(([, row]) => row);
+    },
+    async decide(snapshot, event, expected) {
+      if (snapshot.revision !== session.revision || session.revision >= 100) return false;
+      const { runId, candidateId, decision } = candidateDecision.parse({ action: "candidate_decide", ...event.detail, expectedRevision: expected });
+      const key = runId + ":" + candidateId;
+      if ((session.review.get(key)?.revision ?? 0) !== expected) return false;
+      session.review.set(key, { candidateId, decision, revision: ++session.revision, at: event.timestamp });
+      session.events.push(event);
+      session.head = event.event_hash;
+      return true;
+    },
   };
 }
 
@@ -135,6 +158,19 @@ async function productionStore(org: string, token: string, project: boolean): Pr
       }
       await save();
     },
+    async reviewDecisions(runId) {
+      const { data, error } = await supabaseAdmin.rpc("regulatory_queue_read_v4", { p_org: org, p_actor: userId, p_run: runId });
+      if (error || !Array.isArray(data)) throw new RegError(503, "STORAGE_UNAVAILABLE");
+      return data;
+    },
+    async decide(snapshot, event, expected) {
+      const { data, error } = await supabaseAdmin.rpc("regulatory_queue_decide_v4", {
+        p_org: org, p_actor: userId, p_revision: snapshot.revision, p_decision_revision: expected, p_event: event,
+      });
+      if (error?.code === "42501") throw new RegError(403, "DOCUMENT_PERMISSION_REQUIRED");
+      if (error || typeof data !== "boolean") throw new RegError(503, "STORAGE_UNAVAILABLE");
+      return data;
+    },
     async events(revision) {
       const events: AuditEvent[] = [];
       for (let offset = 0; offset < revision; offset += 100) {
@@ -159,14 +195,47 @@ async function mutate(store: Store, snapshot: Snapshot, command: Command, now: s
   try {
     const queued = command.action === "analysis_job_run" ?
       state.analysisJobs?.find(job => job.id === command.jobId && job.actorId === store.actor.id) : undefined;
-    const evidenceSearch = command.action === "analyze" ? command.engine === "evidence" : queued?.input.engine === "evidence";
-    const index = evidenceSearch ? restoreIndex(store.loadIndex ? await store.loadIndex() : [],
-      latest(state).filter(doc => canView(store.actor, doc.document_id)),
-      [store.actor.tenant ?? "synthetic", store.actor.id].join(":")) : undefined;
+    const engine = command.action === "analyze" ? command.engine : queued?.input.engine;
+    const indexStarted = performance.now();
+    const docs = engine ? latest(state).filter(doc => canView(store.actor, doc.document_id)) : [];
+    const segmentCount = docs.reduce((sum, doc) => sum + doc.segments.length, 0);
+    const historical = command.action === "analyze" ? command.knownAt : queued?.input.knownAt;
+    const useWarm = engine === "recovery" && !!store.actor.tenant && !historical;
+    const scope = indexScope(store.actor.tenant ?? "synthetic", store.actor.id, store.actor.grants ?? {});
+    const warmed = useWarm && segmentCount >= 400 ? warmIndex.read(scope) : undefined;
+    const pilotRestore = process.env.REGULATORY_PERSISTENT_RESTORE === "true";
+    const loadPersisted = !warmed && !!store.loadIndex &&
+      (engine === "evidence" || (useWarm && pilotRestore && segmentCount >= 1000));
+    const loadStarted = performance.now();
+    const loaded = loadPersisted ? await store.loadIndex!() : [];
+    const loadMs = performance.now() - loadStarted;
+    const index = engine ? warmed ?? restoreIndex(loaded, docs, scope) : undefined;
+    if (index && engine === "recovery") index.persist = useWarm && pilotRestore && segmentCount >= 1000;
+    const indexSetupMs = performance.now() - indexStarted;
+    if (command.action === "propose" || command.action === "apply" || (command.action === "review" && command.decision === "approve")) {
+      const proposal = command.action !== "propose" ? state.proposals.find(item => item.patch.proposal_id === command.proposalId) : undefined;
+      const run = state.runs.find(item => item.id === (command.action === "propose" ? command.runId : proposal?.runId));
+      const item = run?.recovery?.candidates.find(row => row.changeId === (command.action === "propose" ? command.changeId : proposal?.changeId) &&
+        row.segmentId === (command.action === "propose" ? command.segmentId : proposal?.patch.segment_id));
+      if (item && canView(store.actor, item.documentId) && (await store.reviewDecisions(run!.id)).some(row => row.candidateId === item.id && row.decision !== "CONFIRMED"))
+        throw new RegError(409, "CANDIDATE_DECISION_BLOCKS_REWRITE");
+    }
     const detail = await execute(state, store.actor, command, now, jstToday(), fetch, index);
     if (Buffer.byteLength(JSON.stringify(state)) > 22_000_000) throw new RegError(422, "WORKSPACE_QUOTA");
+    if (engine || command.action === "propose") {
+      const indexing = detail.indexing as { embedded?: number; reused?: number } | undefined;
+      const assessment = detail.assessment as { model: string; inputTokens: number | null; outputTokens: number | null } | null;
+      let pricing;
+      try { pricing = priceCard.safeParse(JSON.parse(process.env.REGULATORY_PRICE_CARD_JSON ?? "null")).data; } catch {}
+      detail.cost = operationCost({ model: assessment?.model ?? null, inputTokens: assessment?.inputTokens ?? null,
+        outputTokens: assessment?.outputTokens ?? null, llmCalls: Number(!!assessment), embeddings: indexing?.embedded ?? 0,
+        reused: indexing?.reused ?? 0, dbReads: store.actor.tenant ? 1 + Number(loadPersisted) : 0,
+        elapsedMs: performance.now() - indexStarted, storageBytes: null }, pricing);
+    }
+    if (index) detail.indexAccess = { source: index.state, dbReads: Number(loadPersisted), loadMs, setupMs: indexSetupMs };
     const event = auditEvent(store.actor, command.action, now, detail, snapshot.head);
     if (!await store.commit(snapshot, state, event)) throw new RegError(409, "CONCURRENT_UPDATE_RETRY");
+    if (index && useWarm && segmentCount >= 400) warmIndex.publish(index, snapshot.revision + 1);
     if (index?.snapshot?.length) await store.saveIndex?.(index.snapshot).catch(() => {});
     return detail;
   } catch (error) {
@@ -212,13 +281,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       if (demoSessions.size >= demoLimit) throw new RegError(429, "DEMO_LIMIT");
       const key = randomBytes(32).toString("base64url");
-      const state = await seedDemo(now);
+      const state = await (read.data.scenario === "workspace" ? seedWorkspaceDemo(now) : seedDemo(now));
       if (demoSessions.size >= demoLimit) throw new RegError(429, "DEMO_LIMIT");
       const event = auditEvent(demoActor, "demo.start", now, {
         synthetic: true, regulations: state.regulations.map(reg => ({ version: reg.version_id, hash: reg.content_hash })),
         documents: state.documents.map(doc => ({ version: doc.document_version, hash: doc.content_hash })),
       }, null);
-      demoSessions.set(key, { state, revision: 1, events: [event], head: event.event_hash, expires: Date.now() + demoTtl });
+      demoSessions.set(key, { state, revision: 1, events: [event], review: new Map(), head: event.event_hash, expires: Date.now() + demoTtl });
       return res.status(200).json({ token: key });
     }
 
@@ -250,6 +319,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     switch (read.data.action) {
+      case "review_export": {
+        if (demo || process.env.REGULATORY_REVIEW_METRICS !== "true") throw new RegError(404, "METRICS_DISABLED");
+        const { data, error } = await supabaseAdmin.rpc("regulatory_review_export_v4", { p_org: org.data!, p_actor: store.actor.id });
+        if (error || !Array.isArray(data)) throw new RegError(503, "STORAGE_UNAVAILABLE");
+        const format = read.data.format;
+        return download(res, "review-metrics." + format, format === "json" ? "application/json" : "text/csv; charset=utf-8",
+          format === "json" ? JSON.stringify(data) :
+            "category,samples,active_ms,candidates\r\n" + data.map(row =>
+              [row.category, Number(row.samples), Number(row.activeMs), Number(row.candidates)].join(",")).join("\r\n"));
+      }
       case "review_event":
       case "review_metrics": {
         if (demo || process.env.REGULATORY_REVIEW_METRICS !== "true")
@@ -261,10 +340,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (error || !data) throw new RegError(503, "STORAGE_UNAVAILABLE");
         return res.status(200).json(data);
       }
-      case "view":
-        return res.status(200).json({ ...workspaceView(snapshot.state, store.actor, read.data.runId),
+      case "candidate_detail":
+        return res.status(200).json(candidateDetail(snapshot.state, store.actor, read.data.runId, read.data.candidateId));
+      case "candidate_decide": {
+        const { runId, candidateId, expectedRevision, decision } = read.data;
+        const candidate = must(scopedWorkspace(snapshot.state, store.actor).runs.find(run => run.id === runId)
+          ?.recovery?.candidates.find(row => row.id === candidateId));
+        if (store.actor.role === "viewer") throw new RegError(403, "DOCUMENT_PERMISSION_REQUIRED");
+        requireDocument(store.actor, candidate.documentId, store.actor.role === "reviewer" ? "approve" : "edit");
+        if (latest(snapshot.state).find(doc => doc.document_id === candidate.documentId)?.document_version !== candidate.version)
+          throw new RegError(409, "DOCUMENT_VERSION_CONFLICT");
+        const event = auditEvent(store.actor, "candidate_decide", now, { runId, candidateId, decision }, snapshot.head);
+        if (!await store.decide(snapshot, event, expectedRevision)) throw new RegError(409, "CONCURRENT_UPDATE_RETRY");
+        return res.status(200).json({ candidateId, decision, revision: snapshot.revision + 1, at: now });
+      }
+      case "view": {
+        const view = workspaceView(snapshot.state, store.actor, read.data.runId);
+        const reviewDecisions = view.run?.recovery ? await store.reviewDecisions(view.run.id) : [];
+        return res.status(200).json({ ...view, reviewDecisions,
+          sourceMonitor: store.actor.role === "reviewer" ? watchView(snapshot.state, now).map(item =>
+            ({ checkedAt: item.last?.checkedAt ?? null, status: item.last?.status ?? null })) : [],
           metricsEnabled: !demo && process.env.REGULATORY_REVIEW_METRICS === "true",
           bedrockEnabled: !demo && editor(store.actor) && Boolean(process.env.REGULATORY_BEDROCK_MODEL_ID) });
+      }
       case "analysis_jobs":
         return res.status(200).json(analysisJobView(snapshot.state, store.actor, now));
       case "monitor_view":

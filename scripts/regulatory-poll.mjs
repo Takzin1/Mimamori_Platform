@@ -50,6 +50,27 @@ try {
       }
     }
   }
+  if (mode === "monitor" && process.env.REGULATORY_MONITOR_AUTO_QUEUE === "true") {
+    // Reconcile persisted changes, including a monitor run whose worker ended
+    // before queuing. Never create another job for the same immutable pair.
+    const watches = await request({ action: "monitor_view" });
+    const jobs = await request({ action: "analysis_jobs" });
+    const queued = new Set(jobs.map(job => job.input.before + ":" + job.input.after));
+    for (const pair of watches.flatMap(watch => watch.pendingAnalysis ?? [])) {
+      const key = pair.before + ":" + pair.after;
+      if (queued.has(key)) continue;
+      try {
+        const job = await request({ action: "analysis_queue", input: { ...pair, engine: "recovery" } });
+        console.log(JSON.stringify({ jobId: job.jobId, status: "REVIEW_QUEUED" }));
+        queued.add(key);
+      } catch (error) {
+        if (error.message !== "ANALYSIS_ALREADY_QUEUED") {
+          console.error(JSON.stringify({ status: "QUEUE_ERROR", code: error.message }));
+          process.exitCode = 1;
+        }
+      }
+    }
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

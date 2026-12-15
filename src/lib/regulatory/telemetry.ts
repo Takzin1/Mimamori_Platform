@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const reviewActions = ["ANALYSIS_START", "ANALYSIS_RESULT", "PROPOSAL_DISPLAY", "CITATION_OPEN", "EDIT", "APPROVE", "REJECT",
-  "REANALYZE", "EXPORT"] as const;
+  "REANALYZE", "EXPORT", "AMENDMENT_REVIEW", "IMPACT_SEARCH", "PROPOSAL_REVIEW", "CITATION_REVIEW", "MANUAL_REVIEW", "UNNEEDED"] as const;
 export type ReviewAction = typeof reviewActions[number];
 export const reviewEvent = z.object({
   action: z.literal("review_event"),

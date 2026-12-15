@@ -172,3 +172,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/test_20261215_regulatory_phase_ii.sql
           psql -v ON_ERROR_STOP=1 -f db/20261216_regulatory_phase_iii.sql
           psql -v ON_ERROR_STOP=1 -f db/test_20261216_regulatory_phase_iii.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261217_regulatory_phase_iv.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261217_regulatory_phase_iv.sql
