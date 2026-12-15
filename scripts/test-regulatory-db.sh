@@ -15,7 +15,7 @@ psql_test() {
   docker exec -i "$pg_container" psql -U postgres -d mimamori_ci -v ON_ERROR_STOP=1 -X -q "$@"
 }
 psql_test -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin;'
-for file in supabase-schema.sql db/migrations_v1.9.sql db/20260731_aws_snow_ai.sql db/20260927_atomic_invariants.sql   db/20260927_production_readiness.sql db/20261214_regulatory.sql   db/test_20260927_atomic_invariants.sql db/test_20260927_production_readiness.sql db/test_20261214_regulatory.sql   db/20261215_regulatory_phase_ii.sql db/test_20261215_regulatory_phase_ii.sql   db/20261216_regulatory_phase_iii.sql db/test_20261216_regulatory_phase_iii.sql; do
+for file in supabase-schema.sql db/migrations_v1.9.sql db/20260731_aws_snow_ai.sql db/20260927_atomic_invariants.sql   db/20260927_production_readiness.sql db/20261214_regulatory.sql   db/test_20260927_atomic_invariants.sql db/test_20260927_production_readiness.sql db/test_20261214_regulatory.sql   db/20261215_regulatory_phase_ii.sql db/test_20261215_regulatory_phase_ii.sql   db/20261216_regulatory_phase_iii.sql db/test_20261216_regulatory_phase_iii.sql db/20261217_regulatory_phase_iv.sql db/test_20261217_regulatory_phase_iv.sql; do
   psql_test < "$file"
   printf 'PASS %s\n' "$file"
 done

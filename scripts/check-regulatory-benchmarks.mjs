@@ -22,4 +22,11 @@ assert.equal(latest.finalPublic.H.rewrite, null);
 assert.equal(latest.finalPublic.H.search.candidateRecall, 1);
 assert.ok(latest.persistentOneSegment.restored.embeddings < latest.persistentOneSegment.full.embeddings);
 
-console.log(JSON.stringify({ phaseI: first, phaseII: second, phaseIII: latest }, null, 2));
+const fourth = evaluate("evaluation/phase-iv/run.ts");
+assert.ok(fourth.regression.A.document.f1 >= 0.842);
+assert.ok(fourth.publicFinal.E.document.candidateRecall >= .95);
+assert.equal(fourth.regression.E.document.fn, 0);
+assert.equal(fourth.syntheticRewrite.appliedUnapproved, 0);
+assert.equal(fourth.syntheticRewrite.retained, fourth.syntheticRewrite.unchanged);
+assert.ok(fourth.index.every(sample => sample.equivalent));
+console.log(JSON.stringify({ phaseI: first, phaseII: second, phaseIII: latest, phaseIV: fourth }, null, 2));

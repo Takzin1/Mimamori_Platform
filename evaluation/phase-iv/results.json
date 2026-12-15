@@ -1,0 +1,1018 @@
+{
+  "version": "phase-iv/1",
+  "node": "v24.22.3",
+  "scope": {
+    "regressionPairs": 64,
+    "finalPairs": 30,
+    "publicRewriteMeasured": false,
+    "humanWorkloadMeasured": false
+  },
+  "regression": {
+    "A": {
+      "document": {
+        "tp": 8,
+        "fp": 3,
+        "fn": 0,
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578947,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": null,
+      "queueSize": 82,
+      "timingMs": {
+        "p50": 3.117321000000061,
+        "p95": 16.39185299999997,
+        "p99": 26.354948000000036
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "prevention-hospital",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-display",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-inspection",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        }
+      ]
+    },
+    "B": {
+      "document": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 6,
+        "precision": 1,
+        "recall": 0.25,
+        "f1": 0.4,
+        "candidateRecall": 1,
+        "recallAt5": 0.25
+      },
+      "passage": null,
+      "queueSize": 3,
+      "timingMs": {
+        "p50": 15.586564000000067,
+        "p95": 36.61847499999999,
+        "p99": 52.69597399999998
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "home-staff",
+          "documentId": "mhlw-001227941",
+          "expected": true
+        },
+        {
+          "query": "home-restraints",
+          "documentId": "mhlw-001227941",
+          "expected": true
+        },
+        {
+          "query": "home-disclosure",
+          "documentId": "mhlw-001227941",
+          "expected": true
+        },
+        {
+          "query": "prevention-hospital",
+          "documentId": "mhlw-001227942",
+          "expected": true
+        },
+        {
+          "query": "prevention-display",
+          "documentId": "mhlw-001227942",
+          "expected": true
+        },
+        {
+          "query": "prevention-records",
+          "documentId": "mhlw-001227942",
+          "expected": true
+        }
+      ]
+    },
+    "C": {
+      "document": {
+        "tp": 8,
+        "fp": 3,
+        "fn": 0,
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578947,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": null,
+      "queueSize": 83,
+      "timingMs": {
+        "p50": 16.026481999999987,
+        "p95": 51.58035599999994,
+        "p99": 64.0670210000003
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "prevention-hospital",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-display",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-inspection",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        }
+      ]
+    },
+    "D": {
+      "document": {
+        "tp": 8,
+        "fp": 3,
+        "fn": 0,
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578947,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": null,
+      "queueSize": 86,
+      "timingMs": {
+        "p50": 16.322325999999975,
+        "p95": 22.55965100000003,
+        "p99": 24.960109999999986
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "prevention-hospital",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-display",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-inspection",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        }
+      ]
+    },
+    "E": {
+      "document": {
+        "tp": 8,
+        "fp": 3,
+        "fn": 0,
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578947,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": null,
+      "queueSize": 30,
+      "timingMs": {
+        "p50": 15.83545499999991,
+        "p95": 20.72588799999994,
+        "p99": 27.884876000000077
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "prevention-hospital",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-display",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        },
+        {
+          "query": "prevention-inspection",
+          "documentId": "mhlw-001227951",
+          "expected": false
+        }
+      ]
+    }
+  },
+  "publicFinal": {
+    "A": {
+      "document": {
+        "tp": 6,
+        "fp": 6,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1,
+        "f1": 0.6666666666666666,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": {
+        "tp": 6,
+        "fp": 15,
+        "fn": 0,
+        "f1": 0.4444444444444444
+      },
+      "queueSize": 21,
+      "timingMs": {
+        "p50": 0.7553649999999834,
+        "p95": 1.1766059999999925,
+        "p99": 3.0169299999997747
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "411M50000100039-collaboration",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-annual",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-website",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-collaboration",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-annual",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-website",
+          "documentId": "notice-001227968",
+          "expected": false
+        }
+      ]
+    },
+    "B": {
+      "document": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 3,
+        "precision": 1,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "candidateRecall": 1,
+        "recallAt5": 0.5
+      },
+      "passage": {
+        "tp": 3,
+        "fp": 1,
+        "fn": 3,
+        "f1": 0.6
+      },
+      "queueSize": 4,
+      "timingMs": {
+        "p50": 2.3827269999992495,
+        "p95": 4.450972000000547,
+        "p99": 6.22001900000032
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "411M50000100039-collaboration",
+          "documentId": "notice-001227943",
+          "expected": true
+        },
+        {
+          "query": "411M50000100039-annual",
+          "documentId": "notice-001227943",
+          "expected": true
+        },
+        {
+          "query": "411M50000100040-collaboration",
+          "documentId": "notice-001227945",
+          "expected": true
+        }
+      ]
+    },
+    "C": {
+      "document": {
+        "tp": 6,
+        "fp": 6,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1,
+        "f1": 0.6666666666666666,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": {
+        "tp": 6,
+        "fp": 15,
+        "fn": 0,
+        "f1": 0.4444444444444444
+      },
+      "queueSize": 21,
+      "timingMs": {
+        "p50": 2.7133440000006885,
+        "p95": 3.23012000000017,
+        "p99": 5.767609999999877
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "411M50000100039-collaboration",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-annual",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-website",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-collaboration",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-annual",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-website",
+          "documentId": "notice-001227968",
+          "expected": false
+        }
+      ]
+    },
+    "D": {
+      "document": {
+        "tp": 6,
+        "fp": 6,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1,
+        "f1": 0.6666666666666666,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": {
+        "tp": 6,
+        "fp": 15,
+        "fn": 0,
+        "f1": 0.4444444444444444
+      },
+      "queueSize": 21,
+      "timingMs": {
+        "p50": 2.8675649999995585,
+        "p95": 4.4419789999992645,
+        "p99": 5.848140000000058
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "411M50000100039-collaboration",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-annual",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-website",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-collaboration",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-annual",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-website",
+          "documentId": "notice-001227968",
+          "expected": false
+        }
+      ]
+    },
+    "E": {
+      "document": {
+        "tp": 6,
+        "fp": 6,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1,
+        "f1": 0.6666666666666666,
+        "candidateRecall": 1,
+        "recallAt5": 1
+      },
+      "passage": {
+        "tp": 6,
+        "fp": 15,
+        "fn": 0,
+        "f1": 0.4444444444444444
+      },
+      "queueSize": 21,
+      "timingMs": {
+        "p50": 2.887695999999778,
+        "p95": 3.3386430000000473,
+        "p99": 3.935548000000381
+      },
+      "externalCalls": 0,
+      "paidCost": 0,
+      "failures": [
+        {
+          "query": "411M50000100039-collaboration",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-annual",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100039-website",
+          "documentId": "notice-001227965",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-collaboration",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-annual",
+          "documentId": "notice-001227968",
+          "expected": false
+        },
+        {
+          "query": "411M50000100040-website",
+          "documentId": "notice-001227968",
+          "expected": false
+        }
+      ]
+    }
+  },
+  "syntheticRewrite": {
+    "cases": 4,
+    "correct": 4,
+    "wrong": 0,
+    "missed": 0,
+    "verifiedQuotes": 8,
+    "expectedQuotes": 8,
+    "retained": 4,
+    "unchanged": 4,
+    "deniedUnapproved": 4,
+    "appliedUnapproved": 0
+  },
+  "index": [
+    {
+      "size": 100,
+      "rate": 0.01,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 39038,
+      "embeddings": {
+        "full": 100,
+        "incremental": 1
+      },
+      "timingMs": {
+        "full": {
+          "p50": 0.34542899999996735,
+          "p95": 1.9838579999996,
+          "p99": 1.9838579999996
+        },
+        "warm": {
+          "p50": 0.21575399999983347,
+          "p95": 22.393822,
+          "p99": 22.393822
+        },
+        "persistent": {
+          "p50": 2.250688999999511,
+          "p95": 6.066267000000153,
+          "p99": 6.066267000000153
+        },
+        "parseMs": {
+          "p50": 0.17408100000011473,
+          "p95": 0.20241400000031717,
+          "p99": 0.20241400000031717
+        },
+        "restoreMs": {
+          "p50": 1.8394210000005842,
+          "p95": 5.5969029999996565,
+          "p99": 5.5969029999996565
+        },
+        "serializedMs": {
+          "p50": 0.12809199999992416,
+          "p95": 0.6726699999999255,
+          "p99": 0.6726699999999255
+        },
+        "indexMs": {
+          "p50": 0.2155430000002525,
+          "p95": 0.288883000000169,
+          "p99": 0.288883000000169
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 100,
+      "rate": 0.1,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 39038,
+      "embeddings": {
+        "full": 100,
+        "incremental": 10
+      },
+      "timingMs": {
+        "full": {
+          "p50": 0.33882899999935034,
+          "p95": 0.6545030000006591,
+          "p99": 0.6545030000006591
+        },
+        "warm": {
+          "p50": 0.24333500000011554,
+          "p95": 0.4296650000005684,
+          "p99": 0.4296650000005684
+        },
+        "persistent": {
+          "p50": 2.295716999999968,
+          "p95": 3.9957800000001953,
+          "p99": 3.9957800000001953
+        },
+        "parseMs": {
+          "p50": 0.1768160000001444,
+          "p95": 0.36074099999950704,
+          "p99": 0.36074099999950704
+        },
+        "restoreMs": {
+          "p50": 1.7503780000006373,
+          "p95": 3.554818000000523,
+          "p99": 3.554818000000523
+        },
+        "serializedMs": {
+          "p50": 0.189024000000245,
+          "p95": 0.4028550000002724,
+          "p99": 0.4028550000002724
+        },
+        "indexMs": {
+          "p50": 0.30554900000061025,
+          "p95": 0.7872520000000804,
+          "p99": 0.7872520000000804
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 500,
+      "rate": 0.01,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 198602,
+      "embeddings": {
+        "full": 500,
+        "incremental": 5
+      },
+      "timingMs": {
+        "full": {
+          "p50": 1.7414739999994708,
+          "p95": 2.180003000000397,
+          "p99": 2.180003000000397
+        },
+        "warm": {
+          "p50": 1.329305999999633,
+          "p95": 1.7798839999995835,
+          "p99": 1.7798839999995835
+        },
+        "persistent": {
+          "p50": 10.431615999999849,
+          "p95": 15.149185000000216,
+          "p99": 15.149185000000216
+        },
+        "parseMs": {
+          "p50": 0.9967360000000554,
+          "p95": 1.1152140000003783,
+          "p99": 1.1152140000003783
+        },
+        "restoreMs": {
+          "p50": 8.525839999999334,
+          "p95": 12.800438000000213,
+          "p99": 12.800438000000213
+        },
+        "serializedMs": {
+          "p50": 1.357057000000168,
+          "p95": 4.568419000000176,
+          "p99": 4.568419000000176
+        },
+        "indexMs": {
+          "p50": 1.0386289999996734,
+          "p95": 1.273732999999993,
+          "p99": 1.273732999999993
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 500,
+      "rate": 0.1,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 198602,
+      "embeddings": {
+        "full": 500,
+        "incremental": 50
+      },
+      "timingMs": {
+        "full": {
+          "p50": 1.5704740000001038,
+          "p95": 3.6732019999999466,
+          "p99": 3.6732019999999466
+        },
+        "warm": {
+          "p50": 1.1250319999999192,
+          "p95": 1.3810240000002523,
+          "p99": 1.3810240000002523
+        },
+        "persistent": {
+          "p50": 10.41446999999971,
+          "p95": 13.606796000000031,
+          "p99": 13.606796000000031
+        },
+        "parseMs": {
+          "p50": 0.9246649999995498,
+          "p95": 1.1032189999996262,
+          "p99": 1.1032189999996262
+        },
+        "restoreMs": {
+          "p50": 8.419847000000118,
+          "p95": 11.471497999999883,
+          "p99": 11.471497999999883
+        },
+        "serializedMs": {
+          "p50": 1.3235759999997754,
+          "p95": 2.5344089999998687,
+          "p99": 2.5344089999998687
+        },
+        "indexMs": {
+          "p50": 1.0797720000000481,
+          "p95": 1.3847599999999147,
+          "p99": 1.3847599999999147
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 1000,
+      "rate": 0.01,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 398188,
+      "embeddings": {
+        "full": 1000,
+        "incremental": 10
+      },
+      "timingMs": {
+        "full": {
+          "p50": 3.5898440000000846,
+          "p95": 6.131464000000051,
+          "p99": 6.131464000000051
+        },
+        "warm": {
+          "p50": 2.3885559999998804,
+          "p95": 3.136500999999953,
+          "p99": 3.136500999999953
+        },
+        "persistent": {
+          "p50": 25.48859900000025,
+          "p95": 31.803487000000132,
+          "p99": 31.803487000000132
+        },
+        "parseMs": {
+          "p50": 1.996686000000409,
+          "p95": 2.329055000000153,
+          "p99": 2.329055000000153
+        },
+        "restoreMs": {
+          "p50": 20.931014000000687,
+          "p95": 26.728408999999374,
+          "p99": 26.728408999999374
+        },
+        "serializedMs": {
+          "p50": 3.652839999999742,
+          "p95": 7.094830000000002,
+          "p99": 7.094830000000002
+        },
+        "indexMs": {
+          "p50": 2.305127999999968,
+          "p95": 3.1633920000003855,
+          "p99": 3.1633920000003855
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 1000,
+      "rate": 0.1,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 398188,
+      "embeddings": {
+        "full": 1000,
+        "incremental": 100
+      },
+      "timingMs": {
+        "full": {
+          "p50": 3.2798499999998967,
+          "p95": 6.823008999999729,
+          "p99": 6.823008999999729
+        },
+        "warm": {
+          "p50": 2.3924210000004678,
+          "p95": 2.667182000000139,
+          "p99": 2.667182000000139
+        },
+        "persistent": {
+          "p50": 24.38251599999967,
+          "p95": 28.581684000000678,
+          "p99": 28.581684000000678
+        },
+        "parseMs": {
+          "p50": 2.0511490000008052,
+          "p95": 2.289284000000407,
+          "p99": 2.289284000000407
+        },
+        "restoreMs": {
+          "p50": 19.06402700000035,
+          "p95": 23.767525999999634,
+          "p99": 23.767525999999634
+        },
+        "serializedMs": {
+          "p50": 4.001503999999841,
+          "p95": 4.815599999999904,
+          "p99": 4.815599999999904
+        },
+        "indexMs": {
+          "p50": 2.6007509999999456,
+          "p95": 4.13892499999929,
+          "p99": 4.13892499999929
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 5000,
+      "rate": 0.01,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 2030208,
+      "embeddings": {
+        "full": 5000,
+        "incremental": 50
+      },
+      "timingMs": {
+        "full": {
+          "p50": 17.231352000000697,
+          "p95": 40.300122999999985,
+          "p99": 40.300122999999985
+        },
+        "warm": {
+          "p50": 11.41810600000008,
+          "p95": 19.684567000000243,
+          "p99": 19.684567000000243
+        },
+        "persistent": {
+          "p50": 153.75166799999897,
+          "p95": 213.2572450000007,
+          "p99": 213.2572450000007
+        },
+        "parseMs": {
+          "p50": 9.512257999999747,
+          "p95": 11.42700800000057,
+          "p99": 11.42700800000057
+        },
+        "restoreMs": {
+          "p50": 130.57762999999977,
+          "p95": 188.84225699999934,
+          "p99": 188.84225699999934
+        },
+        "serializedMs": {
+          "p50": 15.65818500000023,
+          "p95": 42.48372999999992,
+          "p99": 42.48372999999992
+        },
+        "indexMs": {
+          "p50": 13.445808999998917,
+          "p95": 19.7940550000003,
+          "p99": 19.7940550000003
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 5000,
+      "rate": 0.1,
+      "shards": 1,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 2030208,
+      "embeddings": {
+        "full": 5000,
+        "incremental": 500
+      },
+      "timingMs": {
+        "full": {
+          "p50": 17.03776099999959,
+          "p95": 18.966167000000496,
+          "p99": 18.966167000000496
+        },
+        "warm": {
+          "p50": 12.562526000001526,
+          "p95": 20.06090199999926,
+          "p99": 20.06090199999926
+        },
+        "persistent": {
+          "p50": 137.50245300000097,
+          "p95": 201.65442599999915,
+          "p99": 201.65442599999915
+        },
+        "parseMs": {
+          "p50": 10.067887999999584,
+          "p95": 45.82162799999969,
+          "p99": 45.82162799999969
+        },
+        "restoreMs": {
+          "p50": 112.03299300000072,
+          "p95": 169.19900400000006,
+          "p99": 169.19900400000006
+        },
+        "serializedMs": {
+          "p50": 9.328636000000188,
+          "p95": 18.653800000000047,
+          "p99": 18.653800000000047
+        },
+        "indexMs": {
+          "p50": 15.178100000000995,
+          "p95": 16.721872999998595,
+          "p99": 16.721872999998595
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 10000,
+      "rate": 0.01,
+      "shards": 2,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 4070234,
+      "embeddings": {
+        "full": 10000,
+        "incremental": 100
+      },
+      "timingMs": {
+        "full": {
+          "p50": 37.24546399999963,
+          "p95": 49.33070199999929,
+          "p99": 49.33070199999929
+        },
+        "warm": {
+          "p50": 24.992732000000615,
+          "p95": 31.312278000001243,
+          "p99": 31.312278000001243
+        },
+        "persistent": {
+          "p50": 283.72377199999755,
+          "p95": 304.236766,
+          "p99": 304.236766
+        },
+        "parseMs": {
+          "p50": 20.087993000001006,
+          "p95": 26.697958000002473,
+          "p99": 26.697958000002473
+        },
+        "restoreMs": {
+          "p50": 231.0438610000001,
+          "p95": 251.6510470000012,
+          "p99": 251.6510470000012
+        },
+        "serializedMs": {
+          "p50": 27.54649099999915,
+          "p95": 34.25500600000123,
+          "p99": 34.25500600000123
+        },
+        "indexMs": {
+          "p50": 27.880780000001323,
+          "p95": 61.56641999999738,
+          "p99": 61.56641999999738
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    },
+    {
+      "size": 10000,
+      "rate": 0.1,
+      "shards": 2,
+      "samples": 8,
+      "equivalent": true,
+      "bytes": 4070234,
+      "embeddings": {
+        "full": 10000,
+        "incremental": 1000
+      },
+      "timingMs": {
+        "full": {
+          "p50": 40.964232999998785,
+          "p95": 55.219067999998515,
+          "p99": 55.219067999998515
+        },
+        "warm": {
+          "p50": 30.638664999998582,
+          "p95": 39.01932699999816,
+          "p99": 39.01932699999816
+        },
+        "persistent": {
+          "p50": 303.51642100000026,
+          "p95": 356.0985679999976,
+          "p99": 356.0985679999976
+        },
+        "parseMs": {
+          "p50": 20.335870000002615,
+          "p95": 23.100061999997706,
+          "p99": 23.100061999997706
+        },
+        "restoreMs": {
+          "p50": 247.19285799999852,
+          "p95": 296.073805,
+          "p99": 296.073805
+        },
+        "serializedMs": {
+          "p50": 20.57200599999851,
+          "p95": 23.502058000001853,
+          "p99": 23.502058000001853
+        },
+        "indexMs": {
+          "p50": 36.924700999999914,
+          "p95": 42.08043800000087,
+          "p99": 42.08043800000087
+        }
+      },
+      "databaseMs": null,
+      "networkMs": null
+    }
+  ]
+}
