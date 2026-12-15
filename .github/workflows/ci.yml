@@ -49,6 +49,9 @@ jobs:
           npm test
           npm run test:aws
 
+      - name: Reproduce benchmark invariants
+        run: node scripts/check-regulatory-benchmarks.mjs
+
       - name: Production build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://db.test.invalid
@@ -88,6 +91,24 @@ jobs:
       - name: Build Lambda packages
         run: sam build --template-file aws/template.yaml
 
+  secret-scan:
+    name: Git history secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan commits with Gitleaks
+        run: |
+          scanner=$(mktemp -d)
+          base=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
+          archive=gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --max-time 60 "$base/$archive" -o "$scanner/$archive"
+          curl --fail --silent --show-error --location --max-time 60 "$base/gitleaks_8.30.1_checksums.txt" -o "$scanner/checksums.txt"
+          (cd "$scanner" && awk '/_linux_x64\.tar\.gz$/ {print}' checksums.txt | sha256sum --check - && tar -xzf "$archive" gitleaks)
+          "$scanner/gitleaks" git --redact=100 --no-banner --log-opts='HEAD' .
 
   db-invariants:
     name: PostgreSQL atomic invariants
