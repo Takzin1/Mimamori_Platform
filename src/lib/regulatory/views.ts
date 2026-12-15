@@ -1,25 +1,39 @@
+import { maskContact } from "./privacy";
+export { maskContact } from "./privacy";
+import { scopedWorkspace } from "./access";
 import { impactGraph } from "./graph";
 import { latest, type Workspace } from "./model";
 import { must, proposalHash, type Actor, type AuditEvent } from "./workflow";
 
-export function workspaceView(state: Workspace, actor: Actor, runId?: string) {
+export function workspaceView(fullState: Workspace, actor: Actor, runId?: string) {
+  const state = scopedWorkspace(fullState, actor);
   const run = runId ? must(state.runs.find(item => item.id === runId)) : state.runs.at(-1);
   const currentDocs = latest(state);
   return {
     role: actor.role,
+    access: actor.grants ?? null,
     regulations: state.regulations.map(({ raw_content: _raw, normalized_content: _normalized, ...meta }) => meta),
-    documents: currentDocs.map(({ raw: _raw, segments, ...doc }) => ({ ...doc, segmentCount: segments.length })),
+    documents: currentDocs.map(({ raw: _raw, segments, ...doc }) => ({
+      ...doc, title: actor.grants?.[doc.document_id] === "view" ? maskContact(doc.title) : doc.title, segmentCount: segments.length,
+    })),
     runs: state.runs.map(({ changes, impacts, ...item }) => ({ ...item, changeCount: changes.length, impactCount: impacts.length })),
     run: run ? {
       ...run,
+      dependencies: run.dependencies?.map(edge => ({ ...edge, evidence: maskContact(edge.evidence) })),
       impacts: run.impacts.map(item => {
         const doc = must(state.documents.find(value => value.document_version === item.version));
         const segment = must(doc.segments.find(value => value.segment_id === item.segmentId));
-        return { ...item, title: doc.title, format: doc.format, segment };
+        const limited = actor.grants?.[doc.document_id] === "view";
+        const rendered = limited ? { ...segment, text: maskContact(segment.text),
+          heading_path: segment.heading_path.map(maskContact) } : segment;
+        return { ...item, title: limited ? maskContact(doc.title) : doc.title, format: doc.format, segment: rendered };
       }),
     } : null,
-    proposals: state.proposals.map(proposal => ({ ...proposal, decisionHash: proposalHash(proposal) })),
-    graph: run ? impactGraph(state, run) : null,
+    proposals: state.proposals.map(proposal => ({ ...proposal, decisionHash: proposalHash(proposal),
+      patch: actor.grants?.[proposal.patch.document_id] === "view" ? { ...proposal.patch,
+        original_text: maskContact(proposal.patch.original_text), proposed_text: maskContact(proposal.patch.proposed_text),
+      } : proposal.patch })),
+    graph: run ? impactGraph(state, run, actor) : null,
   };
 }
 
@@ -38,8 +52,8 @@ export function auditCsv(events: AuditEvent[]) {
   ].map(row => row.map(csv).join(",")).join("\r\n");
 }
 
-/** Display masking for summary exports. Authoritative evidence is retained for reviewer access. */
-export function maskContact(text: string) {
-  return text.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[メールアドレス]")
-    .replace(/(?<!\d)0\d{1,4}[-‐―]\d{1,4}[-‐―]\d{3,4}(?!\d)/g, "[電話番号]");
+/** Verify the chain before calling this projection. Org-level exports contain integrity metadata only. */
+export function auditMetadata(event: AuditEvent): AuditEvent {
+  const code = event.action === "command.error" && typeof event.detail.code === "string" ? event.detail.code : null;
+  return { ...event, detail: code ? { code } : {} };
 }

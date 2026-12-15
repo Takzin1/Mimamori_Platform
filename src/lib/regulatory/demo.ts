@@ -17,12 +17,12 @@ export async function seedDemo(now: string) {
     document_id: "synthetic-inspection", title: "架空市点検要領", law_number: null, source: "synthetic",
     source_url: null, jurisdiction: demoScope.jurisdiction, document_type: "架空の運営要領",
     promulgation_date: null, publication_date: null, effective_date: index ? "2025-04-01" : "2024-04-01",
-    retrieved_at: now, version_id: index ? "demo-new" : "demo-old", content_hash: sha(text),
+    retrieved_at: now, registered_at: now, version_id: index ? "demo-new" : "demo-old", content_hash: sha(text),
     raw_content: text, raw_encoding: "utf8", normalized_content: parseRegulatoryText(text.split("\n")),
     parser_version: "structural-upload/1", scope: demoScope,
   }));
   workspace.documents = await Promise.all(demoDocs.map(doc => parseDocument({
-    document_id: doc.id, document_version: doc.id + "-v1", title: doc.title, format: "md",
+    document_id: doc.id, registered_at: now, document_version: doc.id + "-v1", title: doc.title, format: "md",
     jurisdiction: demoScope.jurisdiction, service: demoScope.services[0],
   }, Buffer.from(doc.text))));
   return workspace;

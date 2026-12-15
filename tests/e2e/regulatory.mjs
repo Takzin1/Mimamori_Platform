@@ -18,12 +18,17 @@ try {
   await page.goto(base + "/regulatory");
   await page.getByRole("button", { name: "デモを開始" }).click();
   await page.getByText("架空データで実行中").waitFor();
+  await page.getByRole("button", { name: "適用前に試算" }).click();
+  await page.getByRole("heading", { name: "適用前シミュレーション" }).waitFor();
+  await page.getByText(/試算 11分/).waitFor();
   await page.getByRole("button", { name: "影響を分析" }).click();
   await page.getByText("影響範囲を分析しました。").waitFor();
   await page.getByRole("button", { name: /間接影響/ }).waitFor();
   await page.getByRole("button", { name: /直接影響/ }).click();
   await page.getByRole("button", { name: "修正案を作成" }).click();
   await page.getByText("根拠付きの修正案を作成しました。").waitFor();
+  await page.getByRole("button", { name: "根拠と構造を再検証" }).click();
+  await page.getByText("未変更 2 箇所").waitFor();
   assert.equal(await page.getByRole("button", { name: "承認する" }).isDisabled(), true);
   await page.getByRole("checkbox", { name: "根拠、適用条件、修正内容を確認しました" }).check();
   await page.getByRole("button", { name: "承認する" }).click();
@@ -56,12 +61,16 @@ try {
   assert.equal(noAuth.status(), 401);
   assert.match(noAuth.headers()["cache-control"], /no-store/);
 
+  await page.getByRole("button", { name: "制度の時間軸" }).click();
+  await page.getByRole("button", { name: "タイムラインを表示" }).click();
+  await page.getByRole("heading", { name: "施行・適用予定カレンダー" }).waitFor();
+  await page.getByText("施行・適用期間内").waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
   await page.getByRole("button", { name: "影響分析" }).click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   if (process.env.REGULATORY_SCREENSHOT) await page.screenshot({ path: process.env.REGULATORY_SCREENSHOT, fullPage: true });
   assert.deepEqual(frontendErrors, []);
-  console.log("PASS Chromium: detect → analyze → propose → approve → apply → download → audit; session isolation and mobile layout");
+  console.log("PASS Chromium: detect → analyze → propose → approve → apply → download → audit; dry-run, verified evidence, timeline, session isolation and mobile layout");
 } finally {
   await browser.close();
 }

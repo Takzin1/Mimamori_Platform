@@ -173,7 +173,7 @@ export async function listEgovRevisions(lawId: string, transport: typeof fetch =
         law_revision_id: egovRevisionId, law_title: z.string(),
         amendment_enforcement_date: isoDate.nullable(),
         amendment_promulgate_date: isoDate.nullable(),
-        current_revision_status: z.string(),
+        current_revision_status: z.string(), updated: z.string().nullable().optional(),
       })).max(500),
     }).parse(JSON.parse(raw.toString("utf8")));
     if (data.law_info.law_id !== lawId || data.revisions.some(item => !item.law_revision_id.startsWith(lawId + "_")))
@@ -227,16 +227,21 @@ async function normalizeFile(meta: z.infer<typeof metadataSchema>, bytes: Buffer
     jurisdiction: meta.scope.jurisdiction, service: "" }, bytes);
   return {
     ...meta, source: adapter, jurisdiction: meta.scope.jurisdiction, retrieved_at: now,
-    raw_content: bytes.toString("base64"), raw_encoding: "base64", content_hash: sha(bytes),
+    raw_content: bytes.toString("base64"), raw_encoding: "base64", raw_format: fileFormat, content_hash: sha(bytes),
     normalized_content: parseRegulatoryText(doc.segments.map(segment => segment.text)), parser_version: "structural-upload/1",
   };
 }
 
-async function downloadMhlw(input: Extract<z.infer<typeof ingestionSchema>, { adapter: "mhlw" | "fee" }>,
-    now: string, transport: typeof fetch) {
-  const url = sourceUrl(input.meta.source_url);
+export function mhlwPdfUrl(value: string | null) {
+  const url = sourceUrl(value);
   if (!url || url.hostname !== "www.mhlw.go.jp" || !/^\/(?:content|stf|file)\//.test(url.pathname) ||
       !url.pathname.endsWith(".pdf") || url.search || url.hash) throw new RegError(400, "SOURCE_NOT_ALLOWED");
+  return url;
+}
+
+async function downloadMhlw(input: Extract<z.infer<typeof ingestionSchema>, { adapter: "mhlw" | "fee" }>,
+    now: string, transport: typeof fetch) {
+  const url = mhlwPdfUrl(input.meta.source_url);
   return normalizeFile(input.meta, await fetchCapped(url, transport, 1_500_000), "pdf", input.adapter, now);
 }
 
@@ -252,4 +257,27 @@ export async function ingest(input: z.infer<typeof ingestionSchema>, now: string
       return normalizeFile(input.meta, fileBytes(input.content), input.format, input.source, now);
     }
   }
+}
+
+/** Re-extract a citation from the immutable bytes; no transport or model is involved. */
+export async function verifyStoredQuote(reg: Regulation, path: string, quote: string) {
+  const bytes = Buffer.from(reg.raw_content, reg.raw_encoding);
+  if (sha(bytes) !== reg.content_hash) return false;
+  let content: Unit[];
+  if (reg.source === "egov") {
+    const parsed = egovResponse.safeParse(JSON.parse(bytes.toString("utf8")));
+    if (!parsed.success || parsed.data.law_info.law_id !== reg.document_id ||
+        parsed.data.law_info.law_num !== reg.law_number || parsed.data.revision_info.law_revision_id !== reg.version_id)
+      return false;
+    content = parseEgovTree(parsed.data.law_full_text);
+  } else {
+    const fileFormat = reg.raw_format ?? (bytes.subarray(0, 5).toString() === "%PDF-" ? "pdf" :
+      bytes.subarray(0, 2).toString() === "PK" ? "docx" : "txt");
+    const doc = await parseDocument({
+      document_id: reg.document_id, document_version: reg.version_id, title: reg.title,
+      format: fileFormat, jurisdiction: reg.jurisdiction, service: "",
+    }, bytes);
+    content = parseRegulatoryText(doc.segments.map(segment => segment.text));
+  }
+  return content.some(unit => unit.path === path && unit.text === quote);
 }

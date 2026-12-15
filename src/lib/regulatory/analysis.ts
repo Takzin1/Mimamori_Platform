@@ -1,5 +1,7 @@
-import { articlePattern } from "./documents";
-import { RegError, sha, type Change, type DiffKind, type DocumentVersion, type Impact,
+import { dependencyKey, type Dependency } from "./dependencies";
+import { timingStatus } from "./temporal";
+import { articlePattern, DOCUMENT_PARSER } from "./documents";
+import { canonical, RegError, sha, type Change, type DiffKind, type DocumentVersion, type Impact,
   type Regulation, type Run, type Segment, type Unit } from "./model";
 
 const norm = (text: string) => text.replace(/[！-～]/g, character => String.fromCharCode(character.charCodeAt(0) - 0xfee0))
@@ -104,30 +106,88 @@ interface Indexed {
   magnitude: number;
 }
 
-function indexCorpus(documents: DocumentVersion[]) {
+type Vector = Pick<Indexed, "terms" | "size" | "magnitude">;
+export const INDEX_MODEL = "ja-character-bigram/1";
+export interface IndexStats {
+  mode: "full" | "incremental" | "fallback";
+  embedded: number;
+  reused: number;
+  deleted: number;
+  invalidatedDocuments: string[];
+  reranked: boolean;
+  tokens: number;
+  cost: number;
+  model: string;
+  parser: string;
+}
+type Cache = { vectors: Map<string, { key: string; vector: Vector }>; versions: Map<string, string>;
+  queryKey?: string; graphKey?: string; lastRun?: Run };
+export class DifferentialCache {
+  private readonly caches = new Map<string, Cache>();
+  forScope(scope: string) {
+    const cache: Cache = this.caches.get(scope) ?? { vectors: new Map(), versions: new Map() };
+    this.caches.delete(scope);
+    this.caches.set(scope, cache);
+    if (this.caches.size > 8) this.caches.delete(this.caches.keys().next().value!);
+    return cache;
+  }
+}
+const processCache = new DifferentialCache();
+
+function indexCorpus(documents: DocumentVersion[], cache?: Cache) {
   if (documents.reduce((sum, doc) => sum + doc.segments.length, 0) > 6000)
     throw new RegError(422, "ANALYSIS_CORPUS_LIMIT");
+  const validHashes = !cache || documents.every(doc => doc.segments.every(segment => segment.content_hash === sha(segment.text)));
   const frequency = new Map<string, number>();
   const entries: Indexed[] = [];
+  const nextVectors = new Map<string, { key: string; vector: Vector }>();
+  const versions = new Map(documents.map(doc => [doc.document_id, doc.document_version]));
+  const vectorsByContent = validHashes && cache ? new Map([...cache.vectors.values()].map(item => [item.key, item.vector])) : null;
+  const stats: IndexStats = {
+    mode: !validHashes ? "fallback" : cache?.versions.size ? "incremental" : "full",
+    embedded: 0, reused: 0, deleted: 0, invalidatedDocuments: [], reranked: true, tokens: 0, cost: 0,
+    model: INDEX_MODEL, parser: DOCUMENT_PARSER,
+  };
   for (const doc of documents) {
     for (const segment of doc.segments) {
-      const tokens = terms(segment.text);
-      for (const token of tokens.keys()) frequency.set(token, (frequency.get(token) ?? 0) + 1);
-      const weights = [...tokens.values()];
-      entries.push({ doc, segment, terms: tokens,
-        size: weights.reduce((sum, value) => sum + value, 0),
-        magnitude: Math.sqrt(weights.reduce((sum, value) => sum + value * value, 0)) });
+      const key = [doc.parser_version ?? "business-doc/1", INDEX_MODEL, segment.content_hash].join(":");
+      const prior = validHashes ? cache?.vectors.get(segment.segment_id) : undefined;
+      let vector = prior?.key === key ? prior.vector : vectorsByContent?.get(key);
+      if (vector) stats.reused++;
+      else {
+        const tokens = terms(segment.text);
+        const weights = [...tokens.values()];
+        vector = { terms: tokens, size: weights.reduce((sum, value) => sum + value, 0),
+          magnitude: Math.sqrt(weights.reduce((sum, value) => sum + value * value, 0)) };
+        stats.embedded++;
+        vectorsByContent?.set(key, vector);
+      }
+      for (const token of vector.terms.keys()) frequency.set(token, (frequency.get(token) ?? 0) + 1);
+      entries.push({ doc, segment, ...vector });
+      nextVectors.set(segment.segment_id, { key, vector });
     }
   }
-  return { entries, frequency, mean: entries.reduce((sum, entry) => sum + entry.size, 0) / (entries.length || 1) || 1 };
+  if (cache) {
+    stats.deleted = [...cache.vectors.keys()].filter(key => !nextVectors.has(key)).length;
+    stats.invalidatedDocuments = [...new Set([...cache.versions.keys(), ...versions.keys()])]
+      .filter(key => cache.versions.get(key) !== versions.get(key));
+    cache.vectors = validHashes ? nextVectors : new Map();
+    cache.versions = validHashes ? versions : new Map();
+    if (!validHashes) { cache.queryKey = undefined; cache.lastRun = undefined; }
+  }
+  const mean = entries.reduce((sum, entry) => sum + entry.size, 0) / (entries.length || 1) || 1;
+  return { entries, frequency, mean, stats };
+
 }
 
 export function applicability(reg: Regulation, doc: DocumentVersion, asOf: string, change: Change): Impact["applicability"] {
   const { jurisdiction, services, conditions } = reg.scope;
   if (jurisdiction !== "全国" && doc.jurisdiction && jurisdiction !== doc.jurisdiction) return "OUT_OF_SCOPE";
   if (services.length && doc.service && !services.includes(doc.service)) return "OUT_OF_SCOPE";
-  if (reg.effective_date && reg.effective_date > asOf) return "FUTURE";
-  if (!reg.effective_date || !doc.jurisdiction || !doc.service || !services.length || conditions ||
+  const timing = timingStatus(reg, asOf);
+  if (timing === "PLANNED") return "FUTURE";
+  if (timing === "ENDED") return "OUT_OF_SCOPE";
+  if (timing !== "ACTIVE" || !doc.jurisdiction || !doc.service || !services.length || conditions ||
       change.before?.timing !== "main" || change.after?.timing !== "main" ||
       change.kinds.some(kind => kind === "EXCEPTION_CHANGE" || kind === "UNKNOWN")) return "UNKNOWN";
   return "MATCH";
@@ -158,7 +218,7 @@ function canonicalArticle(value: string) {
   return value.replace(/^第/, "").replace("条", "").split("の").map(referenceNumber).join("-");
 }
 
-function exactReference(text: string, reg: Regulation, change: Change) {
+export function exactReference(text: string, reg: Regulation, change: Change) {
   const article = (change.before?.label ?? change.after?.label ?? "").match(articlePattern)?.[0];
   if (!article) return false;
   for (const name of [reg.title, reg.law_number]) {
@@ -205,27 +265,104 @@ function rank(corpus: ReturnType<typeof indexCorpus>, before: Regulation, after:
   return candidates.sort((a, b) => Number(b.ref) - Number(a.ref) || b.rrf - a.rrf || byId(a, b));
 }
 
-/** An isolated character-vector baseline for the evaluation harness. */
-export function vectorBaseline(before: Regulation, after: Regulation, documents: DocumentVersion[]) {
-  const corpus = indexCorpus(documents);
+/** Evaluation baselines use only the named ranking signal. */
+export function vectorBaseline(before: Regulation, after: Regulation, documents: DocumentVersion[], method: "vector" | "keyword" = "vector") {
   const change = compareVersions(before, after).find(item => item.substantive);
   if (!change) return [];
-  return rank(corpus, before, after, change).filter(item => item.vector > 0)
-    .sort((a, b) => b.vector - a.vector || a.entry.segment.segment_id.localeCompare(b.entry.segment.segment_id))
-    .map(item => ({ segmentId: item.entry.segment.segment_id, score: item.vector }));
+  const query = terms([change.before?.text, change.after?.text].filter(Boolean).join(" "));
+  const entries = documents.flatMap(doc => doc.segments.map(segment => {
+    const tf = terms(segment.text);
+    return { segmentId: segment.segment_id, tf, size: [...tf.values()].reduce((sum, count) => sum + count, 0) };
+  }));
+  const frequency = new Map<string, number>();
+  const queryMagnitude = method === "vector" ? Math.hypot(...query.values()) || 1 : 1;
+  const average = entries.reduce((sum, entry) => sum + entry.size, 0) / (entries.length || 1) || 1;
+  if (method === "keyword") for (const entry of entries) for (const token of entry.tf.keys())
+    frequency.set(token, (frequency.get(token) ?? 0) + 1);
+  return entries.map(entry => {
+    let score = 0;
+    for (const [token, count] of query) {
+      const tf = entry.tf.get(token);
+      if (!tf) continue;
+      if (method === "vector") score += count * tf;
+      else {
+        const df = frequency.get(token)!;
+        score += Math.log(1 + (entries.length - df + .5) / (df + .5)) * tf * 2.2 /
+          (tf + 1.2 * (.25 + .75 * entry.size / average));
+      }
+    }
+    if (method === "vector") score /= queryMagnitude * (Math.hypot(...entry.tf.values()) || 1);
+    return { segmentId: entry.segmentId, score };
+  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.segmentId.localeCompare(b.segmentId));
 }
 
-export function analyze(before: Regulation, after: Regulation, documents: DocumentVersion[], asOf: string, id: string): Run {
+interface AnalysisOptions {
+  tenant?: string;
+  cache?: DifferentialCache;
+  dependencies?: Dependency[];
+  graph?: boolean;
+}
+export function analyze(before: Regulation, after: Regulation, documents: DocumentVersion[], asOf: string, id: string,
+  options: AnalysisOptions = {}): Run {
+  const cache = options.tenant ? (options.cache ?? processCache).forScope(options.tenant) : undefined;
+  const corpus = indexCorpus(documents, cache);
+  const documentIds = new Set(documents.map(doc => doc.document_id));
+  const registered = (options.dependencies ?? []).filter(edge =>
+    edge.kind !== "INFERRED" && [edge.from, edge.to].every(node => node.kind === "clause" || documentIds.has(node.id)));
+  const queryKey = cache && corpus.stats.mode !== "fallback" ? sha(canonical([
+    options.tenant, INDEX_MODEL, DOCUMENT_PARSER, asOf, options.graph,
+    [before, after].map(revision => [revision.version_id, revision.content_hash, revision.parser_version,
+      revision.scope, revision.effective_date, revision.temporal]),
+    documents.map(doc => [doc.document_id, doc.document_version, doc.parser_version, doc.content_hash, doc.jurisdiction, doc.service]),
+    registered,
+  ])) : undefined;
+  if (cache && queryKey && cache.queryKey === queryKey && cache.lastRun) {
+    const hit = structuredClone(cache.lastRun);
+    return { ...hit, id, indexStats: { ...corpus.stats, reranked: false } };
+  }
+
   const changes = compareVersions(before, after);
   if (changes.length > 150) throw new RegError(422, "DIFF_LIMIT");
-  const corpus = indexCorpus(documents);
-  const incoming = new Map<string, Indexed[]>();
-  const documentIds = new Set(documents.map(doc => doc.document_id));
+  const incoming = new Map<string, Dependency[]>();
+  const dependencyMap = new Map<string, Dependency>();
+  const entriesByDoc = new Map<string, Indexed[]>();
+  const addDependency = (edge: Dependency, traversable: boolean) => {
+    const to = dependencyKey(edge.to);
+    const key = canonical([edge.from, edge.to, edge.kind]);
+    if (dependencyMap.has(key) || dependencyMap.size >= 3000) return;
+    dependencyMap.set(key, edge);
+    if (traversable) {
+      const list = incoming.get(to) ?? [];
+      if (list.length < 60) list.push(edge);
+      incoming.set(to, list);
+    }
+  };
   for (const entry of corpus.entries) {
+    const list = entriesByDoc.get(entry.doc.document_id) ?? [];
+    list.push(entry);
+    entriesByDoc.set(entry.doc.document_id, list);
     for (const ref of entry.segment.cross_references.filter(ref => documentIds.has(ref))) {
-      const edges = incoming.get(ref) ?? [];
-      edges.push(entry);
-      incoming.set(ref, edges);
+      addDependency({ from: { kind: "document", id: entry.doc.document_id, segmentId: entry.segment.segment_id },
+        to: { kind: "document", id: ref }, evidence: "文書IDの明示参照", kind: "EXPLICIT" }, true);
+    }
+  }
+  for (const edge of registered) addDependency(edge, true);
+  const clausesByArticle = new Map<string, Unit>();
+  for (const unit of before.normalized_content) {
+    if (unit.timing !== "main" || !["article", "Paragraph"].includes(unit.kind)) continue;
+    for (const label of unit.label.match(articlePattern) ?? []) {
+      const key = canonicalArticle(label);
+      if (!clausesByArticle.has(key)) clausesByArticle.set(key, unit);
+    }
+  }
+  for (const entry of before.normalized_content.filter(unit => unit.timing === "main" && unit.text.length <= 3000)) {
+    for (const ref of references(entry.text).slice(0, 4)) {
+      const target = clausesByArticle.get(canonicalArticle(ref));
+      if (target && target.path !== entry.path) addDependency({
+        from: { kind: "clause", id: before.document_id, path: entry.path },
+        to: { kind: "clause", id: before.document_id, path: target.path },
+        evidence: "同一制度文書の条番号参照", kind: "EXPLICIT",
+      }, true);
     }
   }
   const impacts: Impact[] = [];
@@ -247,38 +384,81 @@ export function analyze(before: Regulation, after: Regulation, documents: Docume
       else if (candidate.ref && candidate.quote) kind = "DIRECT_IMPACT";
       else if (evidence.length) kind = "POSSIBLE_IMPACT";
       else kind = "HUMAN_REVIEW_REQUIRED";
-      if (kind === "DIRECT_IMPACT") seeds.add(doc.document_id);
+      if (kind === "DIRECT_IMPACT") seeds.add("doc:" + doc.document_id);
+      if (change.before && kind !== "NO_IMPACT") addDependency({
+        from: { kind: "document", id: doc.document_id, segmentId: segment.segment_id },
+        to: { kind: "clause", id: before.document_id, path: change.before.path },
+        evidence: candidate.ref ? "法令名と条番号" : "文字・語句の一致候補",
+        kind: candidate.ref ? "EXPLICIT" : "INFERRED",
+      }, candidate.ref);
       result.set(segment.segment_id, { changeId: change.id, documentId: doc.document_id, version: doc.document_version,
         segmentId: segment.segment_id, kind, applicability: scope, evidence,
         scores: { bm25: candidate.bm25, vector: candidate.vector, rrf: candidate.rrf } });
     }
 
-    const explored = new Set<string>();
-    const queue = [...seeds].map(doc => ({ doc, trail: [doc] }));
-    for (let index = 0; index < queue.length && index < 100; index++) {
-      const { doc, trail } = queue[index];
-      if (trail.length > 3 || explored.has(doc)) continue;
-      explored.add(doc);
-      for (const entry of (incoming.get(doc) ?? []).slice(0, 60)) {
-        const next = entry.doc.document_id;
-        if (trail.includes(next)) {
-          cycles.add([...trail, next].join(" → "));
-          continue;
+    if (options.graph !== false) {
+      if (change.before) seeds.add(dependencyKey({ kind: "clause", id: before.document_id, path: change.before.path }));
+      if (change.after) seeds.add(dependencyKey({ kind: "clause", id: after.document_id, path: change.after.path }));
+      const explored = new Set<string>();
+      const queue = [...seeds].map(key => ({ key, trail: [key] }));
+      for (let index = 0; index < queue.length && index < 100; index++) {
+        const { key, trail } = queue[index];
+        if (trail.length > 3 || explored.has(key)) continue;
+        explored.add(key);
+        for (const edge of incoming.get(key) ?? []) {
+          const next = dependencyKey(edge.from);
+          if (trail.includes(next)) {
+            cycles.add([...trail, next].map(item => item.replace(/^doc:/, "")).join(" → "));
+            continue;
+          }
+          if (edge.from.kind === "document") {
+            const { id: docId, segmentId } = edge.from;
+            const docEntries = entriesByDoc.get(docId) ?? [];
+            const entry = segmentId ? docEntries.find(item => item.segment.segment_id === segmentId) : docEntries[0];
+            if (!entry) continue;
+            const scope = applicability(after, entry.doc, asOf, change);
+            if (scope === "OUT_OF_SCOPE") continue;
+            const previous = result.get(entry.segment.segment_id);
+            const lawReferenceOnly = key.startsWith("clause:") && edge.kind !== "CONFIRMED" && trail.length === 1;
+            if (!lawReferenceOnly && previous?.kind !== "DIRECT_IMPACT" &&
+                !previous?.evidence.some(value => value.startsWith("参照経路"))) {
+              result.set(entry.segment.segment_id, { changeId: change.id, documentId: docId, version: entry.doc.document_version,
+                segmentId: entry.segment.segment_id, kind: scope === "MATCH" ? "INDIRECT_IMPACT" : "HUMAN_REVIEW_REQUIRED",
+                applicability: scope, evidence: ["参照経路 " + [...trail, next].reverse().map(item => item.replace(/^doc:/, "")).join(" → "),
+                  edge.kind === "CONFIRMED" ? "担当者による確認済み依存" : "明示参照"],
+                scores: previous?.scores ?? { bm25: 0, vector: 0, rrf: 0 } });
+            }
+            if (lawReferenceOnly) continue;
+          }
+          if (queue.length < 100 && !explored.has(next)) queue.push({ key: next, trail: [...trail, next] });
         }
-        const scope = applicability(after, entry.doc, asOf, change);
-        if (scope === "OUT_OF_SCOPE") continue;
-        const previous = result.get(entry.segment.segment_id);
-        if (previous?.kind !== "DIRECT_IMPACT" && !previous?.evidence.some(value => value.startsWith("参照経路"))) {
-          result.set(entry.segment.segment_id, { changeId: change.id, documentId: next, version: entry.doc.document_version,
-            segmentId: entry.segment.segment_id, kind: scope === "MATCH" ? "INDIRECT_IMPACT" : "HUMAN_REVIEW_REQUIRED",
-            applicability: scope, evidence: ["参照経路 " + [...trail, next].reverse().join(" → ")],
-            scores: previous?.scores ?? { bm25: 0, vector: 0, rrf: 0 } });
-        }
-        if (queue.length < 100 && !explored.has(next)) queue.push({ doc: next, trail: [...trail, next] });
       }
     }
     impacts.push(...result.values());
   }
-  return { id, beforeVersion: before.version_id, afterVersion: after.version_id, changes, impacts, asOf,
-    corpus: documents.map(doc => ({ documentId: doc.document_id, version: doc.document_version })), cycles: [...cycles] };
+  const graphKey = sha(canonical(registered));
+  const impacted = new Set(corpus.stats.invalidatedDocuments);
+  if (cache?.graphKey && graphKey !== cache.graphKey) {
+    for (const edge of registered) for (const node of [edge.from, edge.to])
+      if (node.kind === "document") impacted.add(node.id);
+  }
+  const stale = [...impacted].map(docId => ({ key: "doc:" + docId, depth: 0 }));
+  for (let i = 0; i < stale.length && i < 500; i++) {
+    const { key, depth } = stale[i];
+    if (depth >= 3) continue;
+    for (const edge of incoming.get(key) ?? []) if (edge.from.kind === "document" && !impacted.has(edge.from.id)) {
+      impacted.add(edge.from.id);
+      stale.push({ key: dependencyKey(edge.from), depth: depth + 1 });
+    }
+  }
+  corpus.stats.invalidatedDocuments = [...impacted];
+  const run: Run = { id, beforeVersion: before.version_id, afterVersion: after.version_id, changes, impacts, asOf,
+    corpus: documents.map(doc => ({ documentId: doc.document_id, version: doc.document_version })), cycles: [...cycles],
+    dependencies: [...dependencyMap.values()], indexStats: corpus.stats };
+  if (cache && queryKey) {
+    cache.queryKey = queryKey;
+    cache.graphKey = graphKey;
+    cache.lastRun = structuredClone(run);
+  }
+  return run;
 }

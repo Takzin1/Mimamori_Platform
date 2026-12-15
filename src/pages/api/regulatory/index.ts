@@ -2,20 +2,36 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { editor, requireDocument } from "@/lib/regulatory/access";
+import { issueDownload, verifyDownload } from "@/lib/regulatory/download";
 import { seedDemo } from "@/lib/regulatory/demo";
 import { egovLawId, listEgovRevisions } from "@/lib/regulatory/ingestion";
-import { emptyWorkspace, id, jstToday, RegError, type Workspace } from "@/lib/regulatory/model";
+import { emptyWorkspace, id, isoDate, jstToday, RegError, type Workspace } from "@/lib/regulatory/model";
 import { auditEvent, commandSchema, execute, must, verifyAudit,
   type Actor, type AuditEvent, type Command } from "@/lib/regulatory/workflow";
-import { auditCsv, maskContact, workspaceView } from "@/lib/regulatory/views";
+import { analysisJobView } from "@/lib/regulatory/jobs";
+import { watchView } from "@/lib/regulatory/monitor";
+import { simulate } from "@/lib/regulatory/simulation";
+import { timeline } from "@/lib/regulatory/temporal";
+import { inspectProposal } from "@/lib/regulatory/verification";
+import { auditCsv, auditMetadata, maskContact, workspaceView } from "@/lib/regulatory/views";
 
-export const config = { api: { bodyParser: { sizeLimit: "3mb" }, responseLimit: false } };
+export const config = { maxDuration: 60, api: { bodyParser: { sizeLimit: "3mb" }, responseLimit: false } };
 
 const readSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("view"), runId: id.optional() }).strict(),
+  z.object({ action: z.literal("monitor_view") }).strict(),
+  z.object({ action: z.literal("analysis_jobs") }).strict(),
+  z.object({ action: z.literal("timeline"), validOn: isoDate.optional(),
+    knownAt: z.iso.datetime({ offset: true }).optional() }).strict(),
+  z.object({ action: z.literal("simulate"), pairs: z.array(z.object({ before: id, after: id }).strict()).min(1).max(5),
+    validOn: isoDate.optional(), knownAt: z.iso.datetime({ offset: true }).optional() }).strict(),
+  z.object({ action: z.literal("verify"), proposalId: id }).strict(),
   z.object({ action: z.literal("egov_revisions"), lawId: egovLawId }).strict(),
   z.object({ action: z.literal("audit"), format: z.enum(["json", "csv"]) }).strict(),
   z.object({ action: z.literal("output"), proposalId: id }).strict(),
+  z.object({ action: z.literal("download_link"), proposalId: id }).strict(),
+  z.object({ action: z.literal("signed_download") }).strict(),
   z.object({ action: z.literal("source"), versionId: id }).strict(),
   z.object({ action: z.literal("demo_start") }).strict(),
 ]);
@@ -60,26 +76,30 @@ function demoStore(token: string): Store {
   };
 }
 
-async function productionStore(org: string, token: string): Promise<Store> {
+async function productionStore(org: string, token: string, project: boolean): Promise<Store> {
   const { data: auth, error: authError } = await supabaseAdmin.auth.getUser(token);
   if (authError || !auth.user) throw new RegError(401, "AUTH_REQUIRED");
   const userId = auth.user.id;
-  const { data: member, error: memberError } = await supabaseAdmin.from("regulatory_members")
-    .select("role").eq("org_id", org).eq("user_id", userId).maybeSingle();
-  if (memberError) throw new RegError(503, "STORAGE_UNAVAILABLE");
-  if (!member || (member.role !== "staff" && member.role !== "reviewer"))
-    throw new RegError(403, "ORG_MEMBERSHIP_REQUIRED");
+  async function admission() {
+    const { data, error } = await supabaseAdmin.rpc("regulatory_read_v2", { p_org: org, p_actor: userId, p_project: project });
+    if (error?.code === "42501") throw new RegError(403, "ORG_MEMBERSHIP_REQUIRED");
+    if (error || !data) throw new RegError(503, "STORAGE_UNAVAILABLE");
+    if (data.limited) throw new RegError(429, "RATE_LIMITED");
+    if (!["viewer", "staff", "editor", "reviewer"].includes(data.role) || !data.grants)
+      throw new RegError(403, "ORG_MEMBERSHIP_REQUIRED");
+    return data;
+  }
+  const admitted = await admission();
+  let firstRead = true;
   return {
-    actor: { id: userId, role: member.role },
+    actor: { id: userId, role: admitted.role, grants: admitted.grants, tenant: org },
     async read() {
-      const { data, error } = await supabaseAdmin.from("regulatory_workspaces").select("revision,audit_head,state")
-        .eq("org_id", org).maybeSingle();
-      if (error) throw new RegError(503, "STORAGE_UNAVAILABLE");
-      return data ? { state: data.state, revision: data.revision, head: data.audit_head } :
-        { state: emptyWorkspace(), revision: 0, head: null };
+      const data = firstRead ? admitted : await admission();
+      firstRead = false;
+      return data.snapshot ?? { state: emptyWorkspace(), revision: 0, head: null };
     },
     async commit(snapshot, state, evt) {
-      const { data, error } = await supabaseAdmin.rpc("commit_regulatory", {
+      const { data, error } = await supabaseAdmin.rpc("regulatory_commit_v2", {
         p_org: org, p_actor: userId, p_revision: snapshot.revision, p_state: state, p_event: evt,
       });
       if (error?.message === "regulatory_quota") throw new RegError(422, "WORKSPACE_QUOTA");
@@ -90,8 +110,9 @@ async function productionStore(org: string, token: string): Promise<Store> {
     async events(revision) {
       const events: AuditEvent[] = [];
       for (let offset = 0; offset < revision; offset += 100) {
-        const { data, error } = await supabaseAdmin.from("regulatory_events").select("revision,event")
-          .eq("org_id", org).lte("revision", revision).order("revision").range(offset, Math.min(offset + 99, revision - 1));
+        const { data, error } = await supabaseAdmin.rpc("regulatory_audit_v2",
+          { p_org: org, p_actor: userId, p_revision: revision, p_offset: offset });
+        if (error?.code === "42501") throw new RegError(403, "REVIEWER_REQUIRED");
         if (error) throw new RegError(503, "STORAGE_UNAVAILABLE");
         for (const row of data) {
           if (row.revision !== events.length + 1) throw new RegError(409, "AUDIT_CHAIN_INVALID");
@@ -174,13 +195,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       throw new RegError(401, "DEMO_EXPIRED");
     const org = id.safeParse(req.headers["x-regulatory-org"]);
     if (!demo && !org.success) throw new RegError(400, "ORG_REQUIRED");
-    const store = demo ? demoStore(token) : await productionStore(org.data!, token);
+    const store = demo ? demoStore(token) : await productionStore(org.data!, token, read.success);
     const snapshot = await store.read();
 
     if (!read.success) {
       const command = commandSchema.safeParse(req.body);
       if (!command.success) throw new RegError(400, "INVALID_INPUT");
-      if (demo && (command.data.action === "ingest" || command.data.action === "upload"))
+      if (demo && (command.data.action === "ingest" || command.data.action === "upload" ||
+        command.data.action === "temporal_record" || command.data.action === "dependency" ||
+          command.data.action === "monitor_register" || command.data.action === "monitor_poll"))
         throw new RegError(403, "DEMO_SYNTHETIC_ONLY");
       if (demo && command.data.action === "review" && (command.data.decision === "edit" ||
         !["デモ確認", "デモ保留", "デモ却下"].includes(command.data.reason)))
@@ -194,7 +217,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     switch (read.data.action) {
       case "view":
         return res.status(200).json({ ...workspaceView(snapshot.state, store.actor, read.data.runId),
-          bedrockEnabled: !demo && store.actor.role === "reviewer" && Boolean(process.env.REGULATORY_BEDROCK_MODEL_ID) });
+          bedrockEnabled: !demo && editor(store.actor) && Boolean(process.env.REGULATORY_BEDROCK_MODEL_ID) });
+      case "analysis_jobs":
+        return res.status(200).json(analysisJobView(snapshot.state, store.actor, now));
+      case "monitor_view":
+        if (demo || store.actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
+        return res.status(200).json(watchView(snapshot.state, now));
+      case "timeline": {
+        const knownAt = read.data.knownAt ?? now;
+        if (Date.parse(knownAt) > Date.parse(now)) throw new RegError(422, "VERSION_NOT_OBSERVED_AS_OF");
+        return res.status(200).json(timeline(snapshot.state, read.data.validOn ?? jstToday(), knownAt, !read.data.knownAt));
+      }
+      case "simulate":
+        return res.status(200).json(simulate(snapshot.state, store.actor, read.data.pairs, read.data.validOn ?? jstToday(),
+          read.data.knownAt ?? now, now, Boolean(read.data.knownAt)));
+      case "verify": {
+        const proposalId = read.data.proposalId;
+        const proposal = must(snapshot.state.proposals.find(item => item.patch.proposal_id === proposalId));
+        requireDocument(store.actor, proposal.patch.document_id, "view");
+        return res.status(200).json(await inspectProposal(snapshot.state, proposal, jstToday(), now));
+      }
       case "egov_revisions":
         if (demo || store.actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
         return res.status(200).json(await listEgovRevisions(read.data.lawId));
@@ -202,9 +244,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (store.actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
         const events = await store.events(snapshot.revision);
         if (!verifyAudit(events, snapshot.head)) throw new RegError(409, "AUDIT_CHAIN_INVALID");
-        if (read.data.format === "csv") return download(res, "regulatory-audit.csv", "text/csv; charset=utf-8", auditCsv(events));
+        const exported = demo ? events : events.map(auditMetadata);
+        if (read.data.format === "csv") return download(res, "regulatory-audit.csv", "text/csv; charset=utf-8", auditCsv(exported));
         return download(res, "regulatory-audit.json", "application/json; charset=utf-8",
-          JSON.stringify({ verified: true, head: snapshot.head, events }, null, 2));
+          JSON.stringify({ verified: true, projected: !demo, head: snapshot.head, events: exported }, null, 2));
       }
       case "source": {
         if (store.actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
@@ -213,12 +256,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return download(res, "source-" + version + ".bin", "application/octet-stream",
           Buffer.from(source.raw_content, source.raw_encoding));
       }
+      case "download_link":
+      case "signed_download":
       case "output": {
         if (store.actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
-        const proposalId = read.data.proposalId;
+        const secret = process.env.REGULATORY_DOWNLOAD_SECRET ?? "";
+        const operation = read.data.action;
+        if (demo && operation !== "output") throw new RegError(403, "DEMO_SYNTHETIC_ONLY");
+        const ticket = operation === "signed_download"
+          ? verifyDownload(secret, typeof req.query.ticket === "string" ? req.query.ticket : "", org.data!, store.actor.id, Date.now())
+          : null;
+        const proposalId = read.data.action === "signed_download" ? ticket!.proposalId : read.data.proposalId;
         const item = must(snapshot.state.proposals.find(proposal => proposal.patch.proposal_id === proposalId));
+        requireDocument(store.actor, item.patch.document_id, "approve");
         const doc = must(snapshot.state.documents.find(value => value.document_version === item.patch.document_version));
         if (doc.format === "pdf") {
+          if (operation !== "output") throw new RegError(422, "PDF_ANNOTATION_ONLY");
           const segment = must(doc.segments.find(value => value.segment_id === item.patch.segment_id));
           return download(res, "pdf-review.json", "application/json; charset=utf-8", JSON.stringify({
             status: item.status, page: segment.page_number, offset: segment.source_offset,
@@ -228,6 +281,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
         if (item.status !== "VERIFIED") throw new RegError(409, "VERIFIED_OUTPUT_REQUIRED");
         const output = must(snapshot.state.documents.find(value => value.document_version === item.appliedVersion));
+        if (ticket && ticket.contentHash !== output.content_hash) throw new RegError(403, "DOWNLOAD_TICKET_INVALID");
+        if (operation === "download_link") {
+          const issued = issueDownload(secret, { org: org.data!, actor: store.actor.id, proposalId, contentHash: output.content_hash }, Date.now());
+          return res.status(200).json({ url: "/api/regulatory?ticket=" + issued.ticket, expiresAt: issued.expiresAt,
+            method: "POST", body: { action: "signed_download" } });
+        }
         return download(res, "revised-" + output.document_id + "." + output.format, "application/octet-stream",
           Buffer.from(output.raw, "base64"));
       }
@@ -235,7 +294,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         throw new RegError(400, "INVALID_INPUT");
     }
   } catch (error) {
-    if (error instanceof RegError) return res.status(error.status).json({ error: error.code });
+    if (error instanceof RegError) {
+      if (error.status === 429) res.setHeader("Retry-After", "60");
+      return res.status(error.status).json({ error: error.code });
+    }
     if (error instanceof z.ZodError) return res.status(422).json({ error: "PROPOSAL_VALIDATION_FAILED" });
     return res.status(500).json({ error: "REGULATORY_INTERNAL_ERROR" });
   }

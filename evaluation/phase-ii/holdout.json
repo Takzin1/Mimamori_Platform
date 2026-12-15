@@ -1,0 +1,14 @@
+[
+  {"id":"accident","term":"事故報告書は24時間以内に提出する。","replacement":"事故報告書は48時間以内に提出する。","unrelated":"申請書は24時間以内に提出する。","expect":"DIRECT_IMPACT"},
+  {"id":"maintenance","term":"消火器点検を毎月1回実施する。","replacement":"消火器点検を毎月2回実施する。","unrelated":"防災会議を毎月1回実施する。","expect":"DIRECT_IMPACT","link":true},
+  {"id":"contact","term":"災害対応責任者に連絡しなければならない。","replacement":"災害対応責任者に連絡するよう努める。","unrelated":"個人情報管理者に連絡しなければならない。","expect":"DIRECT_IMPACT"},
+  {"id":"expiry","term":"排泄記録の保存期間は2年とする。","replacement":"排泄記録の保存期間は5年とする。","unrelated":"職員評価の保存期間は2年とする。","expect":"NO_IMPACT","until":"2026-03-31"},
+  {"id":"future","term":"備品台帳は3年保存する。","replacement":"備品台帳は5年保存する。","unrelated":"監査台帳は3年保存する。","expect":"HUMAN_REVIEW_REQUIRED","effective":"2027-04-01"},
+  {"id":"transition","term":"作業記録は6か月保存する。","replacement":"作業記録は12か月保存する。","unrelated":"作業日誌は6か月保存する。","expect":"HUMAN_REVIEW_REQUIRED","transition":true},
+  {"id":"scope","term":"食事点検記録は2年間保存する。","replacement":"食事点検記録は3年間保存する。","unrelated":"食事写真は2年間保存する。","expect":"NO_IMPACT","outside":true},
+  {"id":"unknown","term":"訪問記録を毎週1回提出する。","replacement":"訪問記録を毎週2回提出する。","unrelated":"健康記録を毎週1回提出する。","expect":"HUMAN_REVIEW_REQUIRED","unknown":true},
+  {"id":"unit","term":"飲料水を利用者一人当たり2リットル備蓄する。","replacement":"飲料水を利用者一人当たり3リットル備蓄する。","unrelated":"職員用の容器容量は2リットルとする。","expect":"DIRECT_IMPACT","link":true},
+  {"id":"exception","term":"夜間の巡回記録を毎日提出する。ただし、休日を除く。","replacement":"夜間の巡回記録を毎日提出する。ただし、休業日を除く。","unrelated":"健康確認表を毎日提出する。","expect":"HUMAN_REVIEW_REQUIRED"},
+  {"id":"fee","term":"複写費用は1枚につき10円を上限とする。","replacement":"複写費用は1枚につき20円を上限とする。","unrelated":"領収書は10円単位で照合する。","expect":"DIRECT_IMPACT"},
+  {"id":"renumber","term":"衛生管理記録は1年間保管する。","replacement":"衛生管理記録は1年間保管する。","unrelated":"受付記録は1年間保管する。","expect":"NO_IMPACT","renumber":true}
+]

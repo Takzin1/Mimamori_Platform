@@ -1,6 +1,10 @@
 import Head from "next/head";
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { MonitoringPanel } from "@/components/regulatory/MonitoringPanel";
+import { SimulationResult, TemporalPanel } from "@/components/regulatory/TemporalPanel";
+import type { simulate } from "@/lib/regulatory/simulation";
+import type { Verification } from "@/lib/regulatory/verification";
 import type { WorkspaceView } from "@/lib/regulatory/views";
 import type { ImpactKind } from "@/lib/regulatory/model";
 import styles from "@/styles/Regulatory.module.css";
@@ -17,6 +21,12 @@ const states: Record<string, string> = {
   VERIFIED: "反映・検証済み", CONFLICT: "版の競合", ROLLED_BACK: "反映取消済み",
 };
 const errors: Record<string, string> = {
+  INDEPENDENT_VERIFICATION_BLOCKED: "独立検証により反映を停止しました。根拠と修正内容を確認してください。",
+  DOCUMENT_PERMISSION_REQUIRED: "この文書の操作権限がありません。",
+  SEPARATE_APPROVER_REQUIRED: "作成・編集したアカウントとは異なる承認担当者が必要です。",
+  EDITOR_REQUIRED: "編集担当者の権限が必要です。",
+  VERSION_NOT_OBSERVED_AS_OF: "その時点のシステム記録から指定版を確認できません。",
+  RATE_LIMITED: "操作が集中しています。1分ほど待ってから再試行してください。",
   AUTH_REQUIRED: "ログインし直してください。", ORG_REQUIRED: "組織IDを確認してください。",
   ORG_MEMBERSHIP_REQUIRED: "この組織へのアクセス権がありません。", STORAGE_UNAVAILABLE: "保存先に接続できません。",
   DEMO_DISABLED: "この環境ではデモが無効です。", DEMO_EXPIRED: "デモを開始し直してください。",
@@ -49,9 +59,10 @@ const diffNames: Record<string, string> = {
 
 type Credentials = { token: string; org?: string; demo: boolean };
 type DashboardView = WorkspaceView & { bedrockEnabled: boolean };
-type Tab = "overview" | "register" | "history";
+type Tab = "overview" | "timeline" | "register" | "history";
 const tabs: { id: Tab; icon: string; label: string }[] = [
   { id: "overview", icon: "▦", label: "影響分析" }, { id: "register", icon: "▤", label: "文書・版の登録" },
+  { id: "timeline", icon: "▥", label: "制度の時間軸" },
   { id: "history", icon: "◷", label: "監査証跡" },
 ];
 
@@ -105,6 +116,12 @@ export default function RegulatoryPage() {
   const [fault, setFault] = useState("");
   const [before, setBefore] = useState("");
   const [after, setAfter] = useState("");
+  const [selectedProposal, setSelectedProposal] = useState("");
+  const [checked, setChecked] = useState<Verification | null>(null);
+  const [validOn, setValidOn] = useState("");
+  const [knownAt, setKnownAt] = useState("");
+  const [simulation, setSimulation] = useState<ReturnType<typeof simulate> | null>(null);
+  const [extraPairs, setExtraPairs] = useState<{ before: string; after: string }[]>([]);
   const [selection, setSelection] = useState("");
   const [changeSelection, setChangeSelection] = useState("");
   const [nodeId, setNodeId] = useState("");
@@ -121,9 +138,17 @@ export default function RegulatoryPage() {
   const run = view?.run;
   const active = run?.impacts.find(row => row.changeId + row.segmentId === selection);
   const change = run?.changes.find(item => item.id === (active?.changeId || changeSelection)) ?? run?.changes[0];
-  const proposal = active && view?.proposals.findLast(item => item.patch.segment_id === active.segmentId &&
+  const proposal = view?.proposals.find(item => item.patch.proposal_id === selectedProposal) || (active && view?.proposals.findLast(item => item.patch.segment_id === active.segmentId &&
     item.changeId === active.changeId && item.runId === run?.id) ||
-    (active ? undefined : view?.proposals.find(item => item.runId === run?.id));
+    (active ? undefined : view?.proposals.find(item => item.runId === run?.id)));
+  const editing = view?.role === "staff" || view?.role === "editor";
+  const reviewing = view?.role === "reviewer";
+  const canEditActive = auth?.demo || (editing && active && view?.access?.[active.documentId] === "edit");
+  const canEditProposal = editing && proposal && view?.access?.[proposal.patch.document_id] === "edit";
+  const canReviewProposal = auth?.demo || (reviewing && proposal && view?.access?.[proposal.patch.document_id] === "approve");
+  const verification = checked ?? proposal?.verification;
+  const proposalFormat = view?.documents.find(doc => doc.document_id === proposal?.patch.document_id)?.format;
+  const roleName = reviewing ? "承認担当者" : editing ? "編集担当者" : "閲覧者";
   const targetReg = view?.regulations.find(item => item.version_id === run?.afterVersion);
   const oldReg = view?.regulations.find(item => item.version_id === run?.beforeVersion);
   const candidates = run?.impacts.filter(item => item.kind !== "NO_IMPACT") ?? [];
@@ -133,6 +158,7 @@ export default function RegulatoryPage() {
     setWhy("");
     setConfirmed(false);
     setEdit(null);
+    setChecked(null);
   }, [proposal?.decisionHash, proposal?.status, selection]);
 
   const refresh = async (credentials: Credentials, runId?: string) => {
@@ -192,6 +218,7 @@ export default function RegulatoryPage() {
     event.preventDefault();
     if (!auth) return;
     const fields = new FormData(event.currentTarget);
+    const monitor = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-submit") === "watch";
     const get = (name: string) => String(fields.get(name) ?? "").trim();
     return during(async () => {
       if (document) {
@@ -207,6 +234,13 @@ export default function RegulatoryPage() {
           law_number: get("law_number") || null, document_type: get("type"), effective_date: get("effective") || null,
           promulgation_date: get("promulgation") || null, publication_date: get("publication") || null,
           source_url: get("url") || null, scope };
+        if (monitor) {
+          const input = adapter === "egov" ? { source: "egov", lawId: lawId || get("revision").split("_")[0], scope } :
+            { source: adapter, meta: { ...meta, version_id: meta.version_id || "watch" } };
+          await call(auth, { action: "monitor_register", input });
+          setMessage("公式資料を監視対象に追加しました。");
+          return;
+        }
         const input = adapter === "egov" ? { adapter, revision: get("revision"), scope } :
           adapter === "upload" ? { adapter, source: get("source"), meta, ...await browserFile(fields.get("file") as File) } :
             { adapter, meta };
@@ -246,16 +280,17 @@ export default function RegulatoryPage() {
           onClick={() => { setTab(item.id); setFault(""); setMessage(""); }}><span aria-hidden>{item.icon}</span>{item.label}</button>)}
       </nav>
       <div className={styles.sideBottom}>
-        <span aria-hidden>◉</span><div>{auth?.demo ? "デモ環境" : auth?.org ?? "組織ワークスペース"}<small>{auth ? view?.role === "reviewer" ? "管理者" : "担当者" : "ログイン前"}</small></div>
-        {auth && <button onClick={() => { setAuth(null); setView(null); setAuditInfo(null); setMessage(""); setFault(""); setBefore(""); setAfter(""); setTab("overview"); }}>終了</button>}
+        <span aria-hidden>◉</span><div>{auth?.demo ? "デモ環境" : auth?.org ?? "組織ワークスペース"}<small>{auth ? roleName : "ログイン前"}</small></div>
+        {auth && <button onClick={() => { setAuth(null); setView(null); setAuditInfo(null); setMessage(""); setFault(""); setBefore(""); setAfter(""); setSelectedProposal(""); setSimulation(null); setExtraPairs([]); setTab("overview"); }}>終了</button>}
       </div>
     </aside>
     <main id="main" className={styles.main}>
       <div className={styles.header}>
         <div><div className={styles.breadcrumb}>業務管理 <span>›</span> 制度改定</div>
-          <h1>{tab === "overview" ? "改定影響ダッシュボード" : tab === "register" ? "文書・版の登録" : "監査証跡"}</h1>
+          <h1>{tab === "overview" ? "改定影響ダッシュボード" : tab === "register" ? "文書・版の登録" : tab === "timeline" ? "制度の時間軸" : "監査証跡"}</h1>
           <p>{tab === "overview" ? "制度改定の差分と、確認・修正が必要な業務文書を確認できます。" :
-            tab === "register" ? "制度文書の改定前後の版と、比較対象の業務文書を登録します。" : "分析、判断、文書反映の記録を確認します。"}</p></div>
+            tab === "register" ? "制度文書の改定前後の版と、比較対象の業務文書を登録します。" :
+            tab === "timeline" ? "制度上の基準日と、システムが記録した時点から版を確認します。" : "分析、判断、文書反映の記録を確認します。"}</p></div>
         {auth?.demo && <span className={styles.demoBadge}>架空データで実行中</span>}
       </div>
       {message && <p className={styles.message} role="status">{message}</p>}
@@ -296,16 +331,42 @@ export default function RegulatoryPage() {
               {view.regulations.map(reg => <option key={reg.version_id} value={reg.version_id}>{reg.title} · {reg.version_id}</option>)}</select></label>
             <label>改定後<select aria-label="改定後" value={after} onChange={event => setAfter(event.target.value)}><option value="">選択してください</option>
               {view.regulations.map(reg => <option key={reg.version_id} value={reg.version_id}>{reg.title} · {reg.version_id}</option>)}</select></label>
-            <button className={styles.primary} disabled={busy || !before || !after || before === after} onClick={() => {
-              setSelection(""); setChangeSelection(""); setNodeId(""); return send({ action: "analyze", before, after }, "影響範囲を分析しました。");
-            }}>{run ? "再分析" : "影響を分析"} <span aria-hidden>→</span></button>
+            <label>制度上の基準日<input type="date" value={validOn} onChange={event => setValidOn(event.target.value)} /></label>
+            <label>記録の参照日時（日本時間・任意）<input type="datetime-local" value={knownAt} onChange={event => setKnownAt(event.target.value)} /></label>
+            {view.role !== "viewer" && <button className={styles.primary} disabled={busy || !before || !after || before === after} onClick={() => {
+              setSelection(""); setChangeSelection(""); setNodeId(""); setSelectedProposal("");
+              return send({ action: "analyze", before, after, ...(validOn ? { validOn } : {}),
+                ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) }, "影響範囲を分析しました。");
+            }}>{run ? "再分析" : "影響を分析"} <span aria-hidden>→</span></button>}
+            <button className={styles.secondary} disabled={busy || !before || !after || before === after || extraPairs.some(pair => !pair.before || !pair.after || pair.before === pair.after)}
+              onClick={() => during(async () => {
+                setSimulation(await (await call(auth, { action: "simulate", pairs: [{ before, after }, ...extraPairs],
+                  ...(validOn ? { validOn } : {}), ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) })).json());
+              })}>適用前に試算</button>
           </div>
+          <details className={styles.pastRun}><summary>複数の改定を重ねて試算</summary>
+            {extraPairs.map((pair, index) => <div className={styles.formGrid} key={index}>
+              {(["before", "after"] as const).map(side => <label key={side}>{side === "before" ? "追加の改定前" : "追加の改定後"}
+                <select value={pair[side]} onChange={event => setExtraPairs(items => items.map((item, position) =>
+                  position === index ? { ...item, [side]: event.target.value } : item))}>
+                  <option value="">選択してください</option>{view.regulations.map(reg => <option value={reg.version_id} key={reg.version_id}>{reg.title} · {reg.version_id}</option>)}
+                </select></label>)}
+              <button className={styles.secondary} onClick={() => setExtraPairs(items => items.filter((_, position) => position !== index))}>比較を削除</button>
+            </div>)}
+            {extraPairs.length < 4 && <button className={styles.secondary}
+              onClick={() => setExtraPairs(items => [...items, { before: "", after: "" }])}>比較を追加</button>}
+          </details>
           {view.runs.length > 1 && <label className={styles.pastRun}>過去の分析<select value={run?.id} onChange={event => {
             const value = event.target.value;
-            setSelection(""); setChangeSelection(""); setNodeId(""); return during(async () => { await refresh(auth, value); });
+            setSelection(""); setChangeSelection(""); setNodeId(""); setSelectedProposal(""); return during(async () => { await refresh(auth, value); });
           }}>{view.runs.map(result => <option key={result.id} value={result.id}>{result.asOf} · {result.beforeVersion} → {result.afterVersion} · {result.id.slice(0, 8)}</option>)}</select></label>}
         </Panel>
+        {simulation && <SimulationResult result={simulation} />}
         {run && <>
+          {run.indexStats && <p className={styles.caption} aria-label="索引処理結果">
+            再計算 {run.indexStats.embedded} 箇所 · 再利用 {run.indexStats.reused} 箇所 · 削除 {run.indexStats.deleted} 箇所
+            {run.indexStats.invalidatedDocuments.length > 0 && " · 再評価対象 " + run.indexStats.invalidatedDocuments.join("、")}
+          </p>}
           <div className={styles.analysisGrid}>
             <Panel title="文書別の影響箇所" extra={<span className={styles.caption}>{run.impacts.length} 件の検索結果</span>}>
               {run.impacts.length === 0 && <p className={styles.empty}>表示する影響候補がありません。</p>}
@@ -316,7 +377,7 @@ export default function RegulatoryPage() {
                     const key = item.changeId + item.segmentId;
                     const label = labels[item.kind];
                     return <button type="button" key={key} aria-pressed={selection === key}
-                      onClick={() => { setSelection(key); setNodeId("segment:" + item.segmentId); }}>
+                      onClick={() => { setSelection(key); setSelectedProposal(""); setNodeId("segment:" + item.segmentId); }}>
                       <span className={styles[label.tone]}>{label.icon} {label.text}</span>
                       <span>段落 {item.segment.paragraph_index + 1}{item.segment.page_number ? " · " + item.segment.page_number + "頁" : ""}</span>
                     </button>;
@@ -327,7 +388,7 @@ export default function RegulatoryPage() {
             <Panel title="改定前後の比較" extra={change && <span className={styles.caption}>{(change.after ?? change.before)?.label}</span>}>
               {!change && <p className={styles.empty}>差分は検出されませんでした。</p>}
               {change && <>
-                <label className={styles.changePicker}>改定箇所<select value={change.id} onChange={event => { setSelection(""); setChangeSelection(event.target.value); }}>
+                <label className={styles.changePicker}>改定箇所<select value={change.id} onChange={event => { setSelection(""); setSelectedProposal(""); setChangeSelection(event.target.value); }}>
                   {run.changes.map(item => <option key={item.id} value={item.id}>{(item.after ?? item.before)?.label} · {item.kinds.map(kind => diffNames[kind]).join("、")}</option>)}
                 </select></label>
                 <Changes before={change.before?.text ?? ""} after={change.after?.text ?? ""} />
@@ -344,13 +405,13 @@ export default function RegulatoryPage() {
           {active && <Panel title={active.title + " · 段落 " + (active.segment.paragraph_index + 1)}
             extra={<span className={styles[labels[active.kind].tone]}>{labels[active.kind].icon} {labels[active.kind].text}</span>}>
             {active.segment.heading_path.length > 0 && <p className={styles.caption}>{active.segment.heading_path.join(" › ")}</p>}
-            {proposal ? <Changes before={proposal.patch.original_text} after={proposal.patch.proposed_text} /> : <p className={styles.quote}>{active.segment.text}</p>}
+            {proposal && proposal.patch.segment_id === active.segmentId ? <Changes before={proposal.patch.original_text} after={proposal.patch.proposed_text} /> : <p className={styles.quote}>{active.segment.text}</p>}
             <div className={styles.evidence}>
               <span>{active.evidence.join("、") || "明示的な根拠は未確認"}</span>
               <span>適用条件 {({ MATCH: "登録条件と一致", FUTURE: "施行日前", UNKNOWN: "要確認", OUT_OF_SCOPE: "対象外" })[active.applicability]}</span>
               <span>文字列の類似度 {active.scores.vector.toFixed(3)}</span>
             </div>
-            {active.kind === "DIRECT_IMPACT" && (!proposal || ["REJECTED", "CONFLICT"].includes(proposal.status)) &&
+            {canEditActive && active.kind === "DIRECT_IMPACT" && (!proposal || ["REJECTED", "CONFLICT"].includes(proposal.status)) &&
               <div className={styles.actions}>
                 <button className={styles.primary} disabled={busy} onClick={() => send({ action: "propose", runId: run.id,
                   changeId: active.changeId, segmentId: active.segmentId }, "根拠付きの修正案を作成しました。")}>修正案を作成</button>
@@ -359,14 +420,37 @@ export default function RegulatoryPage() {
                     changeId: active.changeId, segmentId: active.segmentId, assist: "bedrock" }, "公開条文を照合し、修正案を作成しました。")}>公開条文をモデルでも確認</button>}
               </div>}
           </Panel>}
+          </>}
           <Panel title="確認・承認">
+            {view.proposals.length > 0 && <label>修正案キュー<select value={proposal?.patch.proposal_id ?? ""}
+              onChange={event => { setSelectedProposal(event.target.value); setSelection(""); }}>
+              <option value="">修正案を選択</option>
+              {view.proposals.map(item => <option key={item.patch.proposal_id} value={item.patch.proposal_id}>
+                {view.documents.find(doc => doc.document_id === item.patch.document_id)?.title ?? item.patch.document_id} · {states[item.status]} · {item.patch.proposal_id.slice(0, 8)}
+              </option>)}
+            </select></label>}
             {!proposal && <p className={styles.empty}>文書別の影響箇所から修正案を確認できます。</p>}
             {proposal && <div className={styles.review}>
               <div className={styles.reviewHead}><strong>状態　{states[proposal.status]}</strong><span className={styles.caption}>{proposal.patch.change_reason}</span></div>
               <details><summary>根拠条項を確認</summary>{proposal.patch.source_citations.map(item => <p key={item.version_id}>
                 <strong>{item.version_id}</strong> · {item.path}<br />{item.quote}</p>)}{proposal.patch.risk_flags.some(flag => flag.startsWith("BEDROCK_")) &&
                 <p>モデルが追加確認を推奨しました。条文と業務上の適用条件を確認してください。</p>}</details>
-              {view.role === "reviewer" && <>
+              {!active && <Changes before={proposal.patch.original_text} after={proposal.patch.proposed_text} />}
+              <div className={styles.evidence}><strong>独立検証　{verification ? ({
+                VERIFIED: "根拠・変更範囲を照合済み", WARNING: "注意事項あり", CONTRADICTION: "矛盾を検出",
+                MISSING_EVIDENCE: "証拠不足", UNSUPPORTED_STRUCTURE: "自動反映対象外", HUMAN_REVIEW_REQUIRED: "人による確認が必要",
+              })[verification.status] : "未確認"}</strong>
+                {verification?.retainedSegments !== undefined && <span>未変更 {verification.retainedSegments} 箇所</span>}
+                {proposal.status !== "VERIFIED" && <button className={styles.secondary} disabled={busy}
+                  onClick={() => during(async () => {
+                    setChecked(await (await call(auth, { action: "verify", proposalId: proposal.patch.proposal_id })).json());
+                  })}>根拠と構造を再検証</button>}</div>
+              {canEditProposal && ["PROPOSED", "REVIEW_REQUIRED"].includes(proposal.status) && <>
+                <label>編集理由<textarea value={why} onChange={event => setWhy(event.target.value)} /></label>
+                <label>修正文<textarea value={edit ?? proposal.patch.proposed_text} onChange={event => setEdit(event.target.value)} /></label>
+                <button className={styles.secondary} disabled={busy || edit === null || !why.trim()} onClick={() => review("edit")}>修正を保存して再確認</button>
+              </>}
+              {canReviewProposal && <>
                 {["PROPOSED", "REVIEW_REQUIRED"].includes(proposal.status) && <>
                   {!auth.demo && <label>判断理由<textarea value={why} onChange={event => setWhy(event.target.value)} maxLength={1500} /></label>}
                   <label className={styles.check}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
@@ -375,15 +459,13 @@ export default function RegulatoryPage() {
                     <button className={styles.primary} disabled={busy || !confirmed || (!auth.demo && !why.trim())} onClick={() => review("approve")}>承認する</button>
                     <button className={styles.secondary} disabled={busy || (!auth.demo && !why.trim())} onClick={() => review("hold")}>保留</button>
                     <button className={styles.secondary} disabled={busy || (!auth.demo && !why.trim())} onClick={() => review("reject")}>却下</button>
-                    {!auth.demo && <button className={styles.secondary} onClick={() => setEdit(proposal.patch.proposed_text)}>手動修正</button>}
                   </div>
-                  {edit !== null && <label>修正後の記載<textarea value={edit} maxLength={8000} onChange={event => setEdit(event.target.value)} />
-                    <button className={styles.secondary} disabled={busy || !why.trim()} onClick={() => review("edit")}>修正を保存して再確認</button></label>}
                 </>}
-                {proposal.status === "APPROVED" && active?.format !== "pdf" && <button className={styles.primary} disabled={busy}
+                {proposal.status === "APPROVED" && proposalFormat !== "pdf" &&
+                  <button className={styles.primary} disabled={busy || (!!verification && verification.status !== "VERIFIED" && verification.status !== "WARNING")}
                   onClick={() => send({ action: "apply", proposalId: proposal.patch.proposal_id }, "改訂版を作成し、未変更箇所を照合しました。")}>承認内容を文書に反映</button>}
-                {(proposal.status === "VERIFIED" || active?.format === "pdf") && <button className={styles.primary} disabled={busy}
-                  onClick={() => downloadFile({ action: "output", proposalId: proposal.patch.proposal_id })}>{active?.format === "pdf" ? "PDF確認用データを出力" : "改訂済み文書を出力"}</button>}
+                {(proposal.status === "VERIFIED" || proposalFormat === "pdf") && <button className={styles.primary} disabled={busy}
+                  onClick={() => downloadFile({ action: "output", proposalId: proposal.patch.proposal_id })}>{proposalFormat === "pdf" ? "PDF確認用データを出力" : "改訂済み文書を出力"}</button>}
                 {proposal.status === "VERIFIED" && <div className={styles.actions}>
                   {!auth.demo && <label>取消理由<input value={why} onChange={event => setWhy(event.target.value)} /></label>}
                   <button className={styles.secondary} disabled={busy || (!auth.demo && !why.trim())}
@@ -392,7 +474,7 @@ export default function RegulatoryPage() {
               </>}
             </div>}
           </Panel>
-          <Panel title="影響のつながり">
+          {run && <Panel title="影響のつながり">
             <div className={styles.graph}>
               {([["regulation", "revision", "clause", "change"], ["document", "segment"], ["proposal", "approval"]]).map((kinds, index) =>
                 <div key={index}><h3>{["制度文書・条項", "業務文書・段落", "修正案・承認"][index]}</h3>
@@ -403,17 +485,21 @@ export default function RegulatoryPage() {
               {node.sourceUrl && <a href={node.sourceUrl} target="_blank" rel="noreferrer">原文 ↗</a>}
               <ul>{view.graph?.edges.filter(edge => edge.from === node.id || edge.to === node.id).map(edge => {
                 const related = view.graph?.nodes.find(item => item.id === (edge.from === node.id ? edge.to : edge.from));
-                return <li key={edge.from + edge.to + edge.type}>{edge.from === node.id ? "→ " : "← "}{relation[edge.type]}{" "}
+                return <li key={edge.from + edge.to + edge.type + edge.origin}>{edge.from === node.id ? "→ " : "← "}{relation[edge.type]}{" "}
+                  {edge.origin && <span>{({ EXPLICIT: "明示参照", INFERRED: "推定", CONFIRMED: "担当者確認済み" })[edge.origin]} · {edge.evidence} </span>}
                   {related && <button onClick={() => setNodeId(related.id)}>{related.label}</button>}</li>;
               })}</ul>
             </div>}
             {!!view.graph?.cycles.length && <p className={styles.caption}>循環参照　{view.graph.cycles.join(" / ")}</p>}
-          </Panel>
-        </>}
+          </Panel>}
+      </>}
+      {auth && view && tab === "timeline" && <>
+        <TemporalPanel request={body => call(auth, body)} regulations={view.regulations} canRecord={reviewing && !auth.demo} />
+        {reviewing && !auth.demo && <MonitoringPanel request={body => call(auth, body)} />}
       </>}
       {auth && view && tab === "register" && <>
-        {(auth.demo || view.role !== "reviewer") && <p className={styles.message}>{auth.demo ? "デモ用の制度文書と業務文書は登録済みです。" : "文書を登録できるのは管理者です。"}</p>}
-        {!auth.demo && view.role === "reviewer" && <>
+        {auth.demo && <p className={styles.message}>デモ用の制度文書と業務文書は登録済みです。</p>}
+        {!auth.demo && reviewing &&
           <Panel title="制度文書">
             <form className={styles.formGrid} onSubmit={event => register(event, false)}>
               <label>取得方法<select value={adapter} onChange={event => setAdapter(event.target.value)}>
@@ -451,9 +537,10 @@ export default function RegulatoryPage() {
               <label>対象サービス<input name="services" placeholder="通所介護、訪問介護" /></label>
               <label>適用条件・例外<input name="conditions" maxLength={1500} /></label>
               <button className={styles.primary} disabled={busy}>制度文書を登録</button>
+              {adapter !== "upload" && <button className={styles.secondary} disabled={busy} data-submit="watch" formNoValidate>監視対象に追加</button>}
             </form>
-          </Panel>
-          <Panel title="業務文書">
+          </Panel>}
+          {!auth.demo && editing && <Panel title="業務文書">
             <form className={styles.formGrid} onSubmit={event => register(event, true)}>
               <label>文書ID<input name="id" value={docId} onChange={event => setDocId(event.target.value)}
                 pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" required /></label>
@@ -461,8 +548,7 @@ export default function RegulatoryPage() {
               <label>サービス種別<input name="service" required /></label><label>ファイル<input name="file" type="file" required accept=".docx,.pdf,.txt,.md" /></label>
               <button className={styles.primary} disabled={busy}>{view.documents.some(item => item.document_id === docId) ? "新しい版を登録" : "業務文書を登録"}</button>
             </form>
-          </Panel>
-        </>}
+          </Panel>}
         <Panel title="登録済みの文書">
           <ul className={styles.inventory}>
             {view.regulations.map(item => <li key={item.version_id}><strong>{item.title}</strong><span>{item.version_id} · 施行 {item.effective_date ?? "未確認"}</span>

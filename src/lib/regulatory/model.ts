@@ -43,10 +43,13 @@ export interface Regulation {
   publication_date: string | null;
   effective_date: string | null;
   retrieved_at: string;
+  registered_at?: string;
+  temporal?: import("./temporal").TemporalWindow;
   version_id: string;
   content_hash: string;
   raw_content: string;
   raw_encoding: "utf8" | "base64";
+  raw_format?: Format;
   normalized_content: Unit[];
   parser_version: string;
   scope: Scope;
@@ -76,6 +79,8 @@ export interface DocumentVersion {
   service: string;
   content_hash: string;
   raw: string;
+  registered_at?: string;
+  parser_version?: string;
   segments: Segment[];
 }
 
@@ -142,6 +147,9 @@ export interface Proposal {
   changeId: string;
   approvedHash?: string;
   appliedVersion?: string;
+  createdBy?: string;
+  editedBy?: string;
+  verification?: import("./verification").Verification;
 }
 export interface Run {
   id: string;
@@ -150,6 +158,9 @@ export interface Run {
   changes: Change[];
   impacts: Impact[];
   asOf: string;
+  knownAt?: string;
+  dependencies?: import("./dependencies").Dependency[];
+  indexStats?: import("./analysis").IndexStats;
   corpus: { documentId: string; version: string }[];
   cycles: string[];
 }
@@ -159,6 +170,12 @@ export interface Workspace {
   documents: DocumentVersion[];
   runs: Run[];
   proposals: Proposal[];
+  dependencies?: import("./dependencies").Dependency[];
+  analysisJobs?: import("./jobs").AnalysisJob[];
+  jobAttempts?: import("./jobs").JobAttempt[];
+  watches?: import("./monitor").Watch[];
+  observations?: import("./monitor").Observation[];
+  temporalRecords?: import("./temporal").TimingRecord[];
 }
 export const emptyWorkspace = (): Workspace => ({ regulations: [], documents: [], runs: [], proposals: [] });
 export const latest = ({ documents }: Workspace) => [...new Map(documents.map(doc => [doc.document_id, doc])).values()];

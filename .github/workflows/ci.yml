@@ -56,6 +56,23 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: synthetic-build-only
         run: npm run build
 
+      - name: Regulatory Chromium E2E
+        env:
+          REGULATORY_DEMO: "true"
+          NEXT_PUBLIC_SUPABASE_URL: https://db.test.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-build-only
+          SUPABASE_SERVICE_ROLE_KEY: synthetic-build-only
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3000 > /tmp/mimamori-ci.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/regulatory > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run test:regulatory:e2e
+
       - name: Dependency audit
         run: |
           npm audit --omit=dev --audit-level=high
@@ -130,3 +147,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/test_20260927_atomic_invariants.sql
           psql -v ON_ERROR_STOP=1 -f db/test_20260927_production_readiness.sql
           psql -v ON_ERROR_STOP=1 -f db/test_20261214_regulatory.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261215_regulatory_phase_ii.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261215_regulatory_phase_ii.sql

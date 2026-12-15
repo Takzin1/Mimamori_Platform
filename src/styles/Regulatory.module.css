@@ -120,3 +120,6 @@
   .welcome, .analysisGrid { grid-template-columns: 1fr; gap: 12px; }
   .metrics { grid-template-columns: repeat(3, 1fr); }
 }
+
+.calendarMonth { margin-top: 12px; }
+.calendarMonth h3 { color: #195b62; margin-bottom: 4px; }

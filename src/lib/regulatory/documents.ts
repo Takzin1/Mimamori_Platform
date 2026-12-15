@@ -7,6 +7,7 @@ import { RegError, sha, type DocumentVersion, type Format, type Segment } from "
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const XML = "http://www.w3.org/XML/1998/namespace";
 const DOCUMENT_XML = "word/document.xml";
+export const DOCUMENT_PARSER = "business-doc/2";
 const MAX_FILE = 1_500_000;
 const MAX_EXPANDED = 12_000_000;
 export const articlePattern = /第[〇零一二三四五六七八九十百千万0-9０-９]+条(?:の[〇零一二三四五六七八九十百千万0-9０-９]+)*/g;
@@ -104,58 +105,99 @@ async function openDocx(bytes: Buffer) {
     if (!name.endsWith(".rels")) continue;
     const relationships = xml(utf8(Buffer.from(value))).getElementsByTagNameNS("*", "Relationship");
     for (let index = 0; index < relationships.length; index++) {
-      if (relationships.item(index)?.getAttribute("TargetMode")?.toLowerCase() === "external")
+      const relation = relationships.item(index);
+      if (relation?.getAttribute("TargetMode")?.toLowerCase() !== "external") continue;
+      const hyperlink = relation.getAttribute("Type") ===
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+      const target = URL.canParse(relation.getAttribute("Target") ?? "") ?
+        new URL(relation.getAttribute("Target")!) : null;
+      if (!hyperlink || target?.protocol !== "https:" || target.username || target.password)
         throw new RegError(422, "EXTERNAL_DOCX_RELATIONSHIP");
     }
   }
   const tree = xml(utf8(Buffer.from(body)));
   if (tree.documentElement?.namespaceURI !== WORD || tree.documentElement.localName !== "document")
     throw new RegError(422, "INVALID_DOCX");
-  const paragraphs: { nodes: Element[]; block: Block; editable: boolean }[] = [];
+  const settings = files.get("word/settings.xml");
+  const protectedPackage = [...files.keys()].some(name => /(?:^|\/)_xmlsignatures\//i.test(name))
+    || Buffer.from(files.get("[Content_Types].xml")!).toString("utf8").includes("digital-signature")
+    || tree.getElementsByTagNameNS(WORD, "fldChar").length > 0
+    || (settings ? ["documentProtection", "writeProtection"].some(tag =>
+      xml(utf8(Buffer.from(settings))).getElementsByTagNameNS(WORD, tag).length > 0) : false);
+  const paragraphs: { nodes: Element[]; block: Block; editable: boolean; boundaries: Set<number> }[] = [];
   let offset = 0;
   const list = tree.getElementsByTagNameNS(WORD, "p");
   for (let index = 0; index < list.length; index++) {
     const element = list.item(index)!;
     let table = false;
     let nested = false;
+    let protectedAncestor = false;
     for (let parent = element.parentNode; parent; parent = parent.parentNode) {
-      if (parent.nodeName.endsWith(":tc")) table = true;
-      if (parent.nodeName.endsWith(":p")) nested = true;
+      if (parent.nodeType === 1 && (parent as Element).namespaceURI === WORD) {
+        const name = (parent as Element).localName;
+        if (name === "tc") table = true;
+        if (name === "p" || name === "txbxContent") nested = true;
+        if (["ins", "del", "moveTo", "moveFrom", "sdt"].includes(name ?? "")) protectedAncestor = true;
+      }
     }
     if (nested) continue;
     const style = element.getElementsByTagNameNS(WORD, "pStyle").item(0)?.getAttributeNS(WORD, "val");
     const heading = /^(?:heading|見出し)([1-9])$/i.exec(style ?? "");
     const nodes: Element[] = [];
     let text = "";
-    let editable = true;
-    const descendants = element.getElementsByTagNameNS(WORD, "*");
-    for (let item = 0; item < descendants.length; item++) {
-      const node = descendants.item(item)!;
-      switch (node.localName) {
-        case "t":
-          nodes.push(node);
-          text += node.textContent ?? "";
-          break;
-        case "tab":
-        case "br":
-        case "cr":
-          text += node.localName === "tab" ? "\t" : "\n";
-          editable = false;
-          break;
-        case "ins": case "del": case "moveTo": case "moveFrom": case "instrText":
-        case "fldChar": case "fldSimple": case "drawing": case "object": case "pict":
-        case "hyperlink": case "sdt": case "ruby": case "txbxContent":
-          editable = false;
+    let editable = !protectedAncestor;
+    const boundaries = new Set<number>();
+    function visit(parent: Element) {
+      for (let child = parent.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType !== 1) continue;
+        const node = child as Element;
+        if (node.namespaceURI !== WORD) {
+          // Alternate-content branches can duplicate the same logical text.
+          if (node.localName === "AlternateContent") editable = false;
+          continue;
+        }
+        switch (node.localName) {
+          case "t":
+            nodes.push(node);
+            text += node.textContent ?? "";
+            break;
+          case "tab": case "br": case "cr":
+            text += node.localName === "tab" ? "\t" : "\n";
+            editable = false;
+            break;
+          case "drawing": case "pict": case "object":
+            boundaries.add(text.length);
+            break;
+          case "commentRangeStart": case "commentRangeEnd": case "commentReference":
+          case "bookmarkStart": case "bookmarkEnd":
+            boundaries.add(text.length);
+            break;
+          case "hyperlink":
+            boundaries.add(text.length);
+            visit(node);
+            boundaries.add(text.length);
+            break;
+          case "del": case "moveFrom": case "instrText": case "fldChar":
+            editable = false;
+            break;
+          case "ins": case "moveTo": case "fldSimple": case "sdt": case "ruby":
+            editable = false;
+            visit(node);
+            break;
+          case "pPr": case "rPr": break;
+          default: visit(node);
+        }
       }
     }
+    visit(element);
     if (!text.trim()) continue;
-    paragraphs.push({ nodes, editable, block: {
+    paragraphs.push({ nodes, editable, boundaries, block: {
       text, offset, page: null, location: heading ? "heading" : table ? "table" : "paragraph",
       level: heading ? Number(heading[1]) : undefined,
     } });
     offset += text.length + 1;
   }
-  return { files, tree, paragraphs };
+  return { files, tree, paragraphs, protectedPackage };
 }
 
 async function pdfBlocks(bytes: Buffer): Promise<Block[]> {
@@ -185,7 +227,7 @@ async function pdfBlocks(bytes: Buffer): Promise<Block[]> {
 }
 
 export async function parseDocument(
-  meta: Pick<DocumentVersion, "document_id" | "document_version" | "title" | "format" | "jurisdiction" | "service">,
+  meta: Pick<DocumentVersion, "document_id" | "document_version" | "title" | "format" | "jurisdiction" | "service" | "registered_at">,
   bytes: Buffer,
 ): Promise<DocumentVersion> {
   const blocks = meta.format === "docx" ? (await openDocx(bytes)).paragraphs.map(p => p.block)
@@ -214,16 +256,18 @@ export async function parseDocument(
       embedding_id: "character-bigram-v1:" + hash,
     };
   });
-  return { ...meta, content_hash: sha(bytes), raw: bytes.toString("base64"), segments };
+  return { ...meta, parser_version: DOCUMENT_PARSER, content_hash: sha(bytes), raw: bytes.toString("base64"), segments };
 }
 
 export function editRange(before: string, after: string) {
-  let start = 0;
-  while (start < before.length && before[start] === after[start]) start++;
-  let overlap = 0;
-  while (overlap < before.length - start && overlap < after.length - start &&
-    before[before.length - overlap - 1] === after[after.length - overlap - 1]) overlap++;
-  return { start, end: before.length - overlap, text: after.slice(start, after.length - overlap) };
+  const left = Array.from(before);
+  const right = Array.from(after);
+  let prefix = 0, suffix = 0;
+  while (prefix < left.length && left[prefix] === right[prefix]) prefix++;
+  while (suffix < left.length - prefix && suffix < right.length - prefix &&
+    left[left.length - suffix - 1] === right[right.length - suffix - 1]) suffix++;
+  return { start: left.slice(0, prefix).join("").length, end: left.slice(0, left.length - suffix).join("").length,
+    text: right.slice(prefix, right.length - suffix).join("") };
 }
 
 export async function rewriteBytes(
@@ -240,22 +284,59 @@ export async function rewriteBytes(
     return Buffer.from(raw.slice(0, segment.source_offset) + replacement + raw.slice(end));
   }
 
-  const { files, tree, paragraphs } = await openDocx(bytes);
+  const { files, tree, paragraphs, protectedPackage } = await openDocx(bytes);
   const paragraph = paragraphs[segment.paragraph_index];
-  if (!paragraph?.editable || paragraph.block.text !== segment.text) throw new RegError(422, "COMPLEX_DOCX_PATCH");
+  if (protectedPackage || !paragraph?.editable || paragraph.block.text !== segment.text)
+    throw new RegError(422, "COMPLEX_DOCX_PATCH");
   const { start, end, text } = editRange(segment.text, replacement);
+  if ([...paragraph.boundaries].some(boundary => start === end ? boundary === start : start < boundary && boundary < end))
+    throw new RegError(422, "COMPLEX_DOCX_PATCH");
+
   let offset = 0;
-  for (const node of paragraph.nodes) {
+  const slices = paragraph.nodes.flatMap((node, index) => {
     const current = node.textContent ?? "";
-    if (current.length && start >= offset && end <= offset + current.length) {
-      node.textContent = current.slice(0, start - offset) + text + current.slice(end - offset);
-      if (/^\s|\s$/.test(node.textContent)) node.setAttributeNS(XML, "xml:space", "preserve");
-      files.set(DOCUMENT_XML, Buffer.from(new XMLSerializer().serializeToString(tree)));
-      return Buffer.from(zipSync(Object.fromEntries(files), { level: 6 }));
-    }
+    const from = Math.max(0, start - offset);
+    const to = Math.min(current.length, end - offset);
+    const inside = start < end ? from < to : start >= offset && start <= offset + current.length;
     offset += current.length;
+    return inside && current ? [{ node, index, current, from, to }] : [];
+  });
+  if (!slices.length) throw new RegError(422, "COMPLEX_DOCX_PATCH");
+  if (start === end) slices.splice(1);
+  const characters = Array.from(text);
+  const serializer = new XMLSerializer();
+  const originalTree = serializer.serializeToString(tree);
+  const originals = slices.map(({ node, index, current, from, to }, ix) => {
+    const space = node.getAttributeNS(XML, "space");
+    const amount = Array.from(current.slice(from, to)).length;
+    const next = current.slice(0, from) + characters.splice(0, ix === slices.length - 1 ? characters.length : amount).join("") +
+      current.slice(to);
+    node.textContent = next;
+    if (/^\s|\s$/.test(next)) node.setAttributeNS(XML, "xml:space", "preserve");
+    return { index, current, space, next };
+  });
+  files.set(DOCUMENT_XML, Buffer.from(serializer.serializeToString(tree)));
+  const output = Buffer.from(zipSync(Object.fromEntries(files), { level: 6 }));
+
+  // Reopen the generated package. Apart from edited text and necessary xml:space attributes,
+  // the document tree and the uncompressed bytes in every other ZIP member must match.
+  const verified = await openDocx(output);
+  const revised = verified.paragraphs[segment.paragraph_index];
+  if (!revised || revised.block.text !== replacement || verified.files.size !== files.size ||
+    [...files].some(([name, payload]) => name !== DOCUMENT_XML &&
+      (!verified.files.has(name) || !Buffer.from(payload).equals(Buffer.from(verified.files.get(name)!)))))
+    throw new RegError(422, "PRESERVATION_CHECK_FAILED");
+  // Empty runs may persist in the document; nodes retain their identity and ordinal.
+  for (const { index, current, space, next } of originals) {
+    const node = revised.nodes[index];
+    if (!node || node.textContent !== next) throw new RegError(422, "PRESERVATION_CHECK_FAILED");
+    node.textContent = current;
+    if (space === null) node.removeAttributeNS(XML, "space");
+    else node.setAttributeNS(XML, "xml:space", space);
   }
-  throw new RegError(422, "COMPLEX_DOCX_PATCH");
+  if (serializer.serializeToString(verified.tree) !== originalTree)
+    throw new RegError(422, "PRESERVATION_CHECK_FAILED");
+  return output;
 }
 
 export const extension: Record<Format, string> = { txt: "txt", md: "md", pdf: "pdf", docx: "docx" };

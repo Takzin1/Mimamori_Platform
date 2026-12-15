@@ -177,7 +177,8 @@ test("DOCX table patch preserves other package parts and adjacent run formatting
   assert.equal(strFromU8(files["word/header1.xml"]), "<header/>");
   assert.equal(strFromU8(files["word/footer1.xml"]), "<footer/>");
   assert.equal(strFromU8(files["word/styles.xml"]), "<styles/>");
-  await assert.rejects(rewriteBytes(doc, doc.segments[1], "60日間更新する"), /COMPLEX_DOCX_PATCH/);
+  const spanning = unzipSync(await rewriteBytes(doc, doc.segments[1], "60日間更新する"));
+  assert.match(strFromU8(spanning["word/document.xml"]), /游明朝.*60日間.*<w:b\/>.*更新する/);
   await assert.rejects(rewriteBytes({ ...doc, content_hash: "bad" }, doc.segments[1], "60日間保存する"), /HASH_MISMATCH/);
   const external = Buffer.from(zipSync({ ...unzipSync(raw), "_rels/.rels": strToU8(
     '<Relationships><Relationship TargetMode="External" Target="https://example.invalid"/></Relationships>') }));

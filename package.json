@@ -18,7 +18,9 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "test:aws": "node --test aws/normalizer/*.test.mjs",
     "test:regulatory:e2e": "node tests/e2e/regulatory.mjs",
-    "evaluate:regulatory": "node --import tsx evaluation/run.ts"
+    "evaluate:regulatory": "node --import tsx evaluation/run.ts",
+    "evaluate:regulatory:v2": "node --import tsx evaluation/phase-ii/run.ts",
+    "poll:regulatory": "node scripts/regulatory-poll.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
