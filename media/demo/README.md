@@ -20,7 +20,8 @@ AAC-LC 192 kbps, 48 kHz stereo, −16 LUFS. These settings play offline in Power
 ## Honesty rules the pipeline keeps
 
 - Every product frame is a real Chromium paint of the running app. The UI is never modified; the editor only adds a
-  camera, a dimming spotlight, a cursor drawn from the recorded mouse path, step labels, captions and an end card.
+  camera, a dimming spotlight, a cursor drawn from the recorded mouse path, the logo and step labels in the top bar,
+  captions and an end card. The logo inside the product shots is the product's own sidebar mark, recorded as is.
 - Waiting between operations is shortened and reading time is held, so every frame carries the note
   「実際の操作画面を録画し、操作の間の時間を編集で詰めたり延ばしたりしています。処理速度の実測ではありません。」
 - The data is the fictional demo regulation (record retention 30 → 60 days). 「説明用デモ・架空の制度改定」 is
@@ -78,6 +79,7 @@ hundred milliseconds; the timelines refer to capture events and UI regions by na
 | `edit/render.mjs` | Resolves the timeline, drives the compositor frame by frame, pipes PNGs to ffmpeg (libx264 `-preset slow -crf 16`, High@4.0, yuv420p, BT.709, `+faststart`), muxes AAC narration, writes SRT. |
 | `edit/timing-report.mjs` | Prints the recorded operation times and the speed of every segment. |
 | `audio/narration.json`, `audio/tts.mjs` | The narration lines (from `copy/script-final.md`) and offline synthesis with Open JTalk + HTS voice "Mei", phoneme dump for pronunciation QA, two-pass loudness normalisation, placement check. |
+| `brand/` | The 見守りくん logo as provided (`mimamori-kun-source.png`) and `cutout.py`, which makes the transparent `public/brand/mimamori-kun.png` used by both the product (sidebar mark) and the films (top bar, end card, thumbnail). |
 | `copy/` | yomiyasu inputs and finals: `script-source.md` (brief), `script-final.md`, `screen-texts-final.md`, `facts.md` (what the demo really does), voice licence. |
 | `qa/check.sh`, `qa/playback.mjs` | Technical QA of the finished films (ffprobe, decode, black/freeze, loudness, speech timing, contact sheets) and end-to-end playback in Chromium. |
 | `setup.sh` | Machine setup with checksummed downloads. |
@@ -96,6 +98,7 @@ gh release upload <tag> media/demo/out/MIMAMORI_PITCH_DEMO_45S.mp4 media/demo/ou
 
 ## Licences of third-party assets
 
+- 見守りくん logo — the project's own artwork, supplied by the project owner (`brand/mimamori-kun-source.png`).
 - Noto Sans JP — SIL Open Font License 1.1 (google/fonts).
 - HTS Voice "Mei" — © Nagoya Institute of Technology, CC BY 3.0. The narrated cut credits it on the end card; see `copy/voice-license.txt`.
 - Open JTalk — Modified BSD licence (Ubuntu package `open-jtalk`).

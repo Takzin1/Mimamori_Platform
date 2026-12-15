@@ -239,6 +239,14 @@
   "camera": [
     {
       "t": 0.0,
+      "to": "brand@welcome",
+      "pad": 40
+    },
+    {
+      "t": [
+        0.12,
+        0.9
+      ],
       "to": "brand|header|welcome@welcome",
       "pad": 36
     },
@@ -419,7 +427,7 @@
   ],
   "captions": [
     {
-      "start": 0.3,
+      "start": 0.55,
       "end": 5.4,
       "text": "制度改定の差分を検出"
     },

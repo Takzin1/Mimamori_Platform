@@ -110,7 +110,8 @@ const data = {
 
 // ---- tiny static server --------------------------------------------------------------------------
 const types = { ".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".ttf": "font/ttf", ".json": "application/json" };
-const roots = { "/edit/": here, "/capture/": captureDir, "/fonts/": fontsDir };
+// /brand/ is the product's own logo (public/brand), the same file the app shows in its sidebar
+const roots = { "/edit/": here, "/capture/": captureDir, "/fonts/": fontsDir, "/brand/": resolve(demoRoot, "../../public/brand") };
 const server = createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const prefix = Object.keys(roots).find(p => url.startsWith(p));

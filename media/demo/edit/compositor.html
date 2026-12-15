@@ -16,6 +16,11 @@
     font-family: "Noto Sans JP", sans-serif; font-feature-settings: "palt" 1; -webkit-font-smoothing: antialiased; }
   canvas { position: absolute; left: 0; top: 0; }
   #top { position: absolute; left: 72px; right: 72px; top: 0; height: 84px; display: flex; align-items: center; justify-content: space-between; }
+  /* 見守りくん logo: the product's own artwork in a mint tile, legs running off the bottom edge (as in the app) */
+  .logo { position: relative; flex: none; overflow: hidden; background: var(--mint); }
+  .logo img { position: absolute; left: 3%; bottom: -3%; width: 94%; height: auto; display: block; }
+  .lead { display: flex; align-items: center; gap: 22px; }
+  #top .logo { width: 40px; height: 40px; border-radius: 11px; }
   .steps { display: flex; align-items: center; gap: 12px; }
   .step { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 600; color: #7b8a84; letter-spacing: 0.02em; }
   .step b { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid #a9b6b0; font-size: 14px; font-weight: 700; }
@@ -29,10 +34,9 @@
   #foot { position: absolute; left: 72px; right: 72px; bottom: 11px; text-align: center; font-size: 18px; color: #55645e; letter-spacing: 0.02em; }
   #end { position: absolute; inset: 0; background: var(--green); color: var(--ivory); opacity: 0; }
   #end .center { position: absolute; left: 0; right: 0; top: 0; bottom: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  #end .brand { display: flex; align-items: center; gap: 22px; }
-  #end .mark { width: 84px; height: 84px; border-radius: 20px; background: var(--mint); color: #173d43; display: grid; place-items: center; font-size: 46px; font-weight: 800; }
-  #end .name { font-size: 64px; font-weight: 800; letter-spacing: 0.08em; }
-  #end .tagline { margin-top: 54px; font-size: 46px; font-weight: 600; letter-spacing: 0.08em; }
+  #end .logo { width: 156px; height: 156px; border-radius: 38px; }
+  #end .name { margin-top: 28px; font-size: 60px; font-weight: 800; letter-spacing: 0.08em; }
+  #end .tagline { margin-top: 44px; font-size: 46px; font-weight: 600; letter-spacing: 0.08em; }
   #end .rule { width: 88px; height: 2px; background: rgba(174, 227, 215, 0.7); margin: 46px 0 30px; }
   #end .platform { font-size: 32px; font-weight: 700; letter-spacing: 0.14em; }
   #end .humanity { margin-top: 10px; font-size: 26px; font-weight: 400; letter-spacing: 0.16em; color: var(--mint); }
@@ -42,7 +46,7 @@
   #thumb { position: absolute; inset: 0; display: none; }
   #thumb .left { position: absolute; left: 0; top: 0; bottom: 0; width: 760px; background: var(--green); color: var(--ivory); padding: 92px 70px; }
   #thumb .brand { display: flex; align-items: center; gap: 18px; font-size: 40px; font-weight: 800; letter-spacing: 0.08em; }
-  #thumb .mark { width: 64px; height: 64px; border-radius: 16px; background: var(--mint); color: #173d43; display: grid; place-items: center; font-size: 36px; font-weight: 800; }
+  #thumb .logo { width: 76px; height: 76px; border-radius: 19px; }
   #thumb h1 { margin: 200px 0 0; font-size: 52px; line-height: 1.45; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; }
   #thumb .sub { margin-top: 36px; font-size: 30px; font-weight: 500; color: var(--mint); letter-spacing: 0.05em; line-height: 1.6; }
   #thumb .badge { position: absolute; left: 70px; bottom: 80px; font-size: 22px; font-weight: 700; color: var(--green); background: var(--ivory); border-radius: 999px; padding: 8px 22px; }
@@ -51,14 +55,15 @@
 <body>
 <canvas id="screen" width="1920" height="1080"></canvas>
 <div id="top">
-  <div class="steps" id="steps"></div>
+  <div class="lead"><div class="logo"><img src="/brand/mimamori-kun.png" alt=""></div><div class="steps" id="steps"></div></div>
   <div id="badge">説明用デモ・架空の制度改定</div>
 </div>
 <div id="band"><div id="caption" class="fx"></div><div id="narration" class="fx"></div></div>
 <div id="foot"></div>
 <div id="end">
   <div class="center">
-    <div class="brand fx" id="endBrand"><div class="mark">見</div><div class="name">見守りくん</div></div>
+    <div class="logo fx" id="endLogo"><img src="/brand/mimamori-kun.png" alt=""></div>
+    <div class="name fx" id="endName">見守りくん</div>
     <div class="tagline fx" id="endTagline">技術によって、人間の時間を取り戻す。</div>
     <div class="rule fx" id="endRule"></div>
     <div class="platform fx" id="endPlatform">MimamoriPlatform</div>
@@ -68,7 +73,7 @@
 </div>
 <div id="thumb">
   <div class="left">
-    <div class="brand"><div class="mark">見</div>見守りくん</div>
+    <div class="brand"><div class="logo"><img src="/brand/mimamori-kun.png" alt=""></div>見守りくん</div>
     <h1 id="thumbTitle"></h1>
     <div class="sub" id="thumbSub"></div>
     <div class="badge">説明用デモ・架空の制度改定</div>
@@ -300,7 +305,7 @@ window.renderFrame = async t => {
   if (eo > 0) {
     const base = e.start + e.fade, pace = e.pace ?? 1;
     const rise = (el, offset, dur = 0.9) => { const at = base + offset * pace; dur *= Math.max(pace, 0.75); const k = easeOut(smooth(t, at, at + dur)); return setFx(el, k, 18 * (1 - k)); };
-    key.push(rise($("endBrand"), -0.2), rise($("endTagline"), 0.7), rise($("endRule"), 1.5, 0.6),
+    key.push(rise($("endLogo"), -0.3), rise($("endName"), 0.1), rise($("endTagline"), 0.7), rise($("endRule"), 1.5, 0.6),
       rise($("endPlatform"), 1.7), rise($("endHumanity"), 2.0), rise($("endNote"), 2.3, 0.6));
   }
   return key.join("|");
