@@ -35,7 +35,7 @@ The Next.js app uses Supabase Auth and PostgreSQL for authenticated environments
 Use Node.js 22 or newer and npm. These environment values let the app initialize without a live Supabase account.
 
 ```bash
-git clone --branch integration/mimamori-platform-genesis https://github.com/Takzin1/Mimamori_Platform.git
+git clone --branch feat/regulatory-workspace-phase-iv https://github.com/Takzin1/Mimamori_Platform.git
 cd Mimamori_Platform
 npm ci
 cat > .env.local <<'ENV'
@@ -56,6 +56,12 @@ Run `npm run lint`, `npm test`, and `npm run build`. Run `npm ci --prefix aws/no
 ## What the evaluation found
 
 Phase I includes eight synthetic scenarios. Phase II reproduced F1 of 0.688 on 12 synthetic cases and 0.533 on eight public queries over 64 comparisons. Full and incremental calculation produced the same results in 30 trials, with 15,120 versus 30 character-vector calculations. Phase III used a new 64-pair public set. Exploratory candidate recall was 1.00, while final F1 for the experimental method was 0.400, compared with 0.842 for the existing method on that set. The existing method remains the default. The public labels are provisional. Facility-level accuracy and time savings remain unmeasured. [Evaluation data and Colab](BENCHMARK_REPORT_PHASE_III.md)
+
+## Phase IV workspace trial
+
+Select **確認キューのデモ** to open the three review tiers and compare both legal versions, the current paragraph, and the proposed character-level edit. Short references remain visible for review. Only candidates with independent evidence and verified applicability can produce an edit.
+
+On the new 30-pair public set, Phase IV recovered all six positive documents at the candidate and review stages, with six false positives and final F1 of 0.667. The established analysis remains the default. The synthetic edit trial retained all four unrelated segments and applied zero unapproved changes. [Phase IV benchmark and notebook](BENCHMARK_REPORT_PHASE_IV.md)
 
 ## Research and project history
 
