@@ -1,0 +1,4 @@
+# generated: capture frames, audio, previews, finished films (distribute films as release assets)
+out/
+# downloaded third-party files (font, voice); recreate with setup.sh
+.cache/

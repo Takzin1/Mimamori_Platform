@@ -1,0 +1,448 @@
+{
+  "id": "30s",
+  "fps": 30,
+  "duration": 30,
+  "note": "Short cut of the same capture. Same event and region references as the 45s timeline.",
+  "segments": [
+    {
+      "out": [
+        0.0,
+        0.5
+      ],
+      "src": [
+        "op-start:start-demo-0.30",
+        "op-start:start-demo-0.30"
+      ]
+    },
+    {
+      "out": [
+        0.5,
+        1.7
+      ],
+      "src": [
+        "op-start:start-demo",
+        "click:startButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        1.7,
+        1.9
+      ],
+      "src": [
+        "click:startButton+0.30",
+        "op-start:analyze"
+      ]
+    },
+    {
+      "out": [
+        1.9,
+        3.0
+      ],
+      "src": [
+        "op-start:analyze",
+        "click:analyzeButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        3.0,
+        5.5
+      ],
+      "src": [
+        "click:analyzeButton+0.30",
+        "op-start:hover-heatmap-0.05"
+      ]
+    },
+    {
+      "out": [
+        5.5,
+        6.3
+      ],
+      "src": [
+        "op-start:hover-heatmap",
+        "op-end:hover-heatmap"
+      ]
+    },
+    {
+      "out": [
+        6.3,
+        7.6
+      ],
+      "src": [
+        "op-end:hover-heatmap",
+        "op-start:select-document"
+      ]
+    },
+    {
+      "out": [
+        7.6,
+        8.4
+      ],
+      "src": [
+        "op-start:select-document",
+        "click:directImpact+0.25"
+      ]
+    },
+    {
+      "out": [
+        8.4,
+        11.0
+      ],
+      "src": [
+        "click:directImpact+0.25",
+        "op-start:propose-0.05"
+      ]
+    },
+    {
+      "out": [
+        11.0,
+        12.0
+      ],
+      "src": [
+        "op-start:propose",
+        "click:proposeButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        12.0,
+        14.8
+      ],
+      "src": [
+        "click:proposeButton+0.30",
+        "op-start:citations-0.05"
+      ]
+    },
+    {
+      "out": [
+        14.8,
+        15.6
+      ],
+      "src": [
+        "op-start:citations",
+        "click:citationSummary+0.30"
+      ]
+    },
+    {
+      "out": [
+        15.6,
+        18.8
+      ],
+      "src": [
+        "click:citationSummary+0.30",
+        "op-start:verify-0.05"
+      ]
+    },
+    {
+      "out": [
+        18.8,
+        19.5
+      ],
+      "src": [
+        "op-start:verify",
+        "click:verifyButton-0.06"
+      ]
+    },
+    {
+      "out": [
+        19.5,
+        19.9
+      ],
+      "src": [
+        "click:verifyButton-0.06",
+        "click:verifyButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        19.9,
+        20.6
+      ],
+      "src": [
+        "click:verifyButton+0.30",
+        "op-start:confirm-0.05"
+      ]
+    },
+    {
+      "out": [
+        20.6,
+        21.4
+      ],
+      "src": [
+        "op-start:confirm",
+        "click:confirm+0.20"
+      ]
+    },
+    {
+      "out": [
+        21.4,
+        22.1
+      ],
+      "src": [
+        "op-start:approve",
+        "click:approveButton+0.25"
+      ]
+    },
+    {
+      "out": [
+        22.1,
+        22.8
+      ],
+      "src": [
+        "op-start:apply",
+        "click:applyButton+0.25"
+      ]
+    },
+    {
+      "out": [
+        22.8,
+        23.5
+      ],
+      "src": [
+        "op-start:output",
+        "click:outputButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        23.5,
+        24.2
+      ],
+      "src": [
+        "click:auditNav-0.45",
+        "click:auditNav+0.30"
+      ],
+      "dissolve": 0.35
+    },
+    {
+      "out": [
+        24.2,
+        25.0
+      ],
+      "src": [
+        "op-start:audit",
+        "click:auditButton+0.30"
+      ]
+    },
+    {
+      "out": [
+        25.0,
+        26.8
+      ],
+      "src": [
+        "click:auditButton+0.30",
+        "op-end:audit+1.40"
+      ]
+    }
+  ],
+  "camera": [
+    {
+      "t": 0.0,
+      "to": "brand|header|welcome@welcome",
+      "pad": 36
+    },
+    {
+      "t": [
+        1.75,
+        2.3
+      ],
+      "to": "header|metrics|versions@start-demo",
+      "pad": 28
+    },
+    {
+      "t": [
+        3.05,
+        3.9
+      ],
+      "to": "diff@analyze",
+      "pad": 26
+    },
+    {
+      "t": [
+        5.4,
+        6.3
+      ],
+      "to": "heatmap@analyze",
+      "pad": 26
+    },
+    {
+      "t": [
+        8.4,
+        9.3
+      ],
+      "to": "segment@select-document",
+      "pad": 26
+    },
+    {
+      "t": [
+        12.0,
+        12.9
+      ],
+      "to": "segmentSplit@propose",
+      "pad": 30
+    },
+    {
+      "t": [
+        14.2,
+        14.9
+      ],
+      "to": "reviewHead|citationSummary|proposalQueue@propose",
+      "pad": 40
+    },
+    {
+      "t": [
+        15.55,
+        16.35
+      ],
+      "to": "reviewHead|citations@citations",
+      "pad": 30
+    },
+    {
+      "t": [
+        18.4,
+        19.3
+      ],
+      "to": "verification|confirm|approveButton@citations",
+      "pad": 34
+    },
+    {
+      "t": [
+        19.85,
+        20.45
+      ],
+      "to": "verificationStatus|verifyButton|confirm|approveButton@verify",
+      "pad": 30
+    },
+    {
+      "t": [
+        21.95,
+        22.5
+      ],
+      "to": "reviewHead|verification|applyButton@approve",
+      "pad": 34
+    },
+    {
+      "t": 23.5,
+      "to": "auditNav|auditPanel@audit-tab",
+      "pad": 40,
+      "cut": true
+    },
+    {
+      "t": [
+        25.0,
+        25.7
+      ],
+      "to": "header|auditPanel@audit",
+      "pad": 28
+    }
+  ],
+  "spotlights": [
+    {
+      "t": [
+        3.9,
+        5.45
+      ],
+      "target": "diffSplit@analyze",
+      "pad": 10
+    },
+    {
+      "t": [
+        6.3,
+        7.5
+      ],
+      "target": "heatmap@analyze",
+      "pad": 6
+    },
+    {
+      "t": [
+        9.3,
+        10.95
+      ],
+      "target": "segmentSplit|segmentEvidence@select-document",
+      "pad": 10
+    },
+    {
+      "t": [
+        12.9,
+        14.15
+      ],
+      "target": "segmentSplit@propose",
+      "pad": 10
+    },
+    {
+      "t": [
+        16.35,
+        18.35
+      ],
+      "target": "citations@citations",
+      "pad": 10
+    },
+    {
+      "t": [
+        20.45,
+        21.2
+      ],
+      "target": "verificationStatus|retained|verifyButton@verify",
+      "pad": 8
+    },
+    {
+      "t": [
+        25.7,
+        26.6
+      ],
+      "target": "auditMessage|auditList@audit",
+      "pad": 10
+    }
+  ],
+  "steps": [
+    {
+      "t": 0.0,
+      "index": 0
+    },
+    {
+      "t": 5.5,
+      "index": 1
+    },
+    {
+      "t": 11.0,
+      "index": 2
+    },
+    {
+      "t": 19.5,
+      "index": 3
+    },
+    {
+      "t": 22.8,
+      "index": 4
+    }
+  ],
+  "captions": [
+    {
+      "start": 0.3,
+      "end": 5.4,
+      "text": "制度改定の差分を検出"
+    },
+    {
+      "start": 5.7,
+      "end": 10.9,
+      "text": "影響を受ける書類と箇所を特定"
+    },
+    {
+      "start": 11.2,
+      "end": 19.3,
+      "text": "必要な箇所だけ、根拠付きで修正"
+    },
+    {
+      "start": 19.7,
+      "end": 26.4,
+      "text": "最終判断は人間が行う"
+    }
+  ],
+  "narration": [],
+  "ending": {
+    "start": 26.2,
+    "fade": 0.7,
+    "pace": 0.7
+  }
+}

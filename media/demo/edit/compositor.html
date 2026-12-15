@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Mimamori demo compositor</title>
+<!--
+  Frame compositor for the pitch demo. render.mjs loads this page in Chromium, injects the resolved
+  timeline (window.setup) and calls window.renderFrame(t) for every output frame, then screenshots it.
+  Every visual is a pure function of t. The product UI is drawn from the real capture frames only.
+-->
+<style>
+  @font-face { font-family: "Noto Sans JP"; src: url("/fonts/NotoSansJP-VF.ttf") format("truetype"); font-weight: 100 900; }
+  :root { --green: #0f3b33; --green-ui: #17656b; --mint: #aee3d7; --ivory: #f5f2ea; --ink: #1a3137; --muted: #6f7f78; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--ivory);
+    font-family: "Noto Sans JP", sans-serif; font-feature-settings: "palt" 1; -webkit-font-smoothing: antialiased; }
+  canvas { position: absolute; left: 0; top: 0; }
+  #top { position: absolute; left: 72px; right: 72px; top: 0; height: 84px; display: flex; align-items: center; justify-content: space-between; }
+  .steps { display: flex; align-items: center; gap: 12px; }
+  .step { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 600; color: #7b8a84; letter-spacing: 0.02em; }
+  .step b { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid #a9b6b0; font-size: 14px; font-weight: 700; }
+  .step.done { color: #587068; } .step.done b { border-color: #587068; }
+  .step.on { color: var(--green); } .step.on b { background: var(--green); border-color: var(--green); color: #fff; }
+  .sep { width: 28px; height: 1.5px; background: #ccd5d0; }
+  #badge { font-size: 19px; font-weight: 700; color: var(--green); background: #fff; border: 1.5px solid var(--green); border-radius: 999px; padding: 6px 18px; letter-spacing: 0.03em; }
+  #band { position: absolute; left: 72px; right: 72px; top: 906px; height: 134px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #caption { font-size: 50px; font-weight: 700; color: var(--green); letter-spacing: 0.05em; line-height: 1.25; white-space: nowrap; }
+  #narration { font-size: 27px; font-weight: 500; color: #3c5249; margin-top: 8px; letter-spacing: 0.03em; white-space: nowrap; }
+  #foot { position: absolute; left: 72px; right: 72px; bottom: 11px; text-align: center; font-size: 18px; color: #55645e; letter-spacing: 0.02em; }
+  #end { position: absolute; inset: 0; background: var(--green); color: var(--ivory); opacity: 0; }
+  #end .center { position: absolute; left: 0; right: 0; top: 0; bottom: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #end .brand { display: flex; align-items: center; gap: 22px; }
+  #end .mark { width: 84px; height: 84px; border-radius: 20px; background: var(--mint); color: #173d43; display: grid; place-items: center; font-size: 46px; font-weight: 800; }
+  #end .name { font-size: 64px; font-weight: 800; letter-spacing: 0.08em; }
+  #end .tagline { margin-top: 54px; font-size: 46px; font-weight: 600; letter-spacing: 0.08em; }
+  #end .rule { width: 88px; height: 2px; background: rgba(174, 227, 215, 0.7); margin: 46px 0 30px; }
+  #end .platform { font-size: 32px; font-weight: 700; letter-spacing: 0.14em; }
+  #end .humanity { margin-top: 10px; font-size: 26px; font-weight: 400; letter-spacing: 0.16em; color: var(--mint); }
+  #end .note { position: absolute; left: 80px; right: 80px; bottom: 34px; text-align: center; font-size: 18px; color: rgba(245, 242, 234, 0.78); line-height: 1.7; letter-spacing: 0.02em; }
+  .fx { will-change: opacity, transform; }
+  /* thumbnail layout */
+  #thumb { position: absolute; inset: 0; display: none; }
+  #thumb .left { position: absolute; left: 0; top: 0; bottom: 0; width: 760px; background: var(--green); color: var(--ivory); padding: 92px 70px; }
+  #thumb .brand { display: flex; align-items: center; gap: 18px; font-size: 40px; font-weight: 800; letter-spacing: 0.08em; }
+  #thumb .mark { width: 64px; height: 64px; border-radius: 16px; background: var(--mint); color: #173d43; display: grid; place-items: center; font-size: 36px; font-weight: 800; }
+  #thumb h1 { margin: 200px 0 0; font-size: 52px; line-height: 1.45; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; }
+  #thumb .sub { margin-top: 36px; font-size: 30px; font-weight: 500; color: var(--mint); letter-spacing: 0.05em; line-height: 1.6; }
+  #thumb .badge { position: absolute; left: 70px; bottom: 80px; font-size: 22px; font-weight: 700; color: var(--green); background: var(--ivory); border-radius: 999px; padding: 8px 22px; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="1920" height="1080"></canvas>
+<div id="top">
+  <div class="steps" id="steps"></div>
+  <div id="badge">説明用デモ・架空の制度改定</div>
+</div>
+<div id="band"><div id="caption" class="fx"></div><div id="narration" class="fx"></div></div>
+<div id="foot"></div>
+<div id="end">
+  <div class="center">
+    <div class="brand fx" id="endBrand"><div class="mark">見</div><div class="name">見守りくん</div></div>
+    <div class="tagline fx" id="endTagline">技術によって、人間の時間を取り戻す。</div>
+    <div class="rule fx" id="endRule"></div>
+    <div class="platform fx" id="endPlatform">MimamoriPlatform</div>
+    <div class="humanity fx" id="endHumanity">Technology for Humanity.</div>
+  </div>
+  <div class="note fx" id="endNote"></div>
+</div>
+<div id="thumb">
+  <div class="left">
+    <div class="brand"><div class="mark">見</div>見守りくん</div>
+    <h1 id="thumbTitle"></h1>
+    <div class="sub" id="thumbSub"></div>
+    <div class="badge">説明用デモ・架空の制度改定</div>
+  </div>
+</div>
+<script>
+const W = 1920, H = 1080;
+const WIN = { x: 72, y: 84, w: 1776, h: 822, r: 18 };
+let D = null;                      // resolved timeline from render.mjs
+const images = new Map();          // url -> decoded HTMLImageElement (small LRU)
+const $ = id => document.getElementById(id);
+const ctx = $("screen").getContext("2d");
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeInOut = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const smooth = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+
+window.setup = data => {
+  D = data;
+  const steps = $("steps");
+  steps.innerHTML = "";
+  D.stepLabels.forEach((label, i) => {
+    if (i) { const sep = document.createElement("div"); sep.className = "sep"; steps.appendChild(sep); }
+    const el = document.createElement("div"); el.className = "step"; el.innerHTML = `<b>${i + 1}</b>${label}`; steps.appendChild(el);
+  });
+  $("foot").textContent = D.footnote;
+  $("endNote").innerHTML = D.endNote;
+  $("narration").style.display = D.narrationCues.length ? "block" : "none";
+  $("caption").style.fontSize = D.narrationCues.length ? "44px" : "50px";
+  return document.fonts.ready.then(() => document.fonts.check("700 50px 'Noto Sans JP'"));
+};
+
+async function image(url) {
+  if (images.has(url)) { const img = images.get(url); images.delete(url); images.set(url, img); return img; }
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  images.set(url, img);
+  while (images.size > 6) images.delete(images.keys().next().value);
+  return img;
+}
+
+// ---- time mapping -------------------------------------------------------------------------------
+function segmentAt(t) {
+  const segs = D.segments;
+  for (let i = 0; i < segs.length; i++) if (t < segs[i].out[1] || i === segs.length - 1) return i;
+}
+function srcTime(t, index = segmentAt(t)) {
+  const s = D.segments[index];
+  const k = clamp((t - s.out[0]) / (s.out[1] - s.out[0]), 0, 1);
+  return lerp(s.src[0], s.src[1], k);
+}
+function frameAt(ts) {
+  const f = D.frames; let lo = 0, hi = f.length - 1, best = 0;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (f[mid].t <= ts + 1e-6) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+  return f[best];
+}
+// output time of a source time, within the segments that contain it (for clicks)
+function outTimesOf(ts) {
+  const result = [];
+  for (const s of D.segments) {
+    if (s.src[1] > s.src[0] && ts >= s.src[0] && ts <= s.src[1]) result.push(lerp(s.out[0], s.out[1], (ts - s.src[0]) / (s.src[1] - s.src[0])));
+  }
+  return result;
+}
+
+// ---- camera -------------------------------------------------------------------------------------
+function cameraAt(t) {
+  let cam = D.camera[0].rect;
+  for (const key of D.camera.slice(1)) {
+    if (key.cut) { if (t >= key.t0) cam = key.rect; continue; }
+    if (t <= key.t0) break;
+    const k = easeInOut(smooth(t, key.t0, key.t1));
+    const from = cam, to = key.rect;
+    const w = Math.exp(lerp(Math.log(from.w), Math.log(to.w), k));
+    const cx = lerp(from.x + from.w / 2, to.x + to.w / 2, k), cy = lerp(from.y + from.h / 2, to.y + to.h / 2, k);
+    const h = w * WIN.h / WIN.w;
+    cam = { x: cx - w / 2, y: cy - h / 2, w, h };
+    if (t < key.t1) break;
+    cam = to;
+  }
+  return cam;
+}
+const toScreen = (cam, x, y) => ({ x: WIN.x + (x - cam.x) * WIN.w / cam.w, y: WIN.y + (y - cam.y) * WIN.w / cam.w });
+
+// ---- cursor -------------------------------------------------------------------------------------
+function cursorAt(ts) {
+  const m = D.mouse; if (!m.length) return null;
+  if (ts <= m[0].t) return m[0];
+  let lo = 0, hi = m.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (m[mid].t <= ts) lo = mid; else hi = mid; }
+  const a = m[lo], b = m[hi];
+  if (ts >= b.t) return b;
+  const k = (ts - a.t) / (b.t - a.t);
+  return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+}
+const ARROW = new Path2D("M0 0 L0 17.2 L4.1 13.3 L7.1 20.2 L10.1 18.9 L7.2 12.2 L12.6 12.2 Z");
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath(); addRoundRect(c, x, y, w, h, r);
+}
+function addRoundRect(c, x, y, w, h, r) {
+  c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+
+function drawPage(img, cam, alpha) {
+  const s = D.dsf;
+  ctx.save();
+  roundRect(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "#f4f7f8"; ctx.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, cam.x * s, cam.y * s, cam.w * s, cam.h * s, WIN.x, WIN.y, WIN.w, WIN.h);
+  ctx.restore();
+}
+
+function drawSpotlights(t, cam) {
+  for (const spot of D.spotlights) {
+    const a = Math.min(smooth(t, spot.t0, spot.t0 + 0.4), 1 - smooth(t, spot.t1 - 0.35, spot.t1));
+    if (a <= 0) continue;
+    const p = toScreen(cam, spot.rect.x, spot.rect.y), q = toScreen(cam, spot.rect.x + spot.rect.w, spot.rect.y + spot.rect.h);
+    ctx.save();
+    roundRect(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
+    ctx.beginPath(); ctx.rect(WIN.x, WIN.y, WIN.w, WIN.h);
+    const r = 14; addRoundRect(ctx, p.x, p.y, q.x - p.x, q.y - p.y, r);
+    ctx.fillStyle = `rgba(12, 40, 34, ${0.34 * a})`; ctx.fill("evenodd");
+    roundRect(ctx, p.x, p.y, q.x - p.x, q.y - p.y, r);
+    ctx.lineWidth = 3; ctx.strokeStyle = `rgba(23, 101, 107, ${0.9 * a})`; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawCursor(t, ts, cam, alpha) {
+  if (alpha <= 0) return "";
+  const pos = cursorAt(ts); if (!pos) return "";
+  const p = toScreen(cam, pos.x, pos.y);
+  const zoom = WIN.w / cam.w;
+  let size = 1.55 * clamp(0.8 + 0.22 * zoom, 1, 1.45);
+  let press = 0;
+  for (const click of D.clicks) {
+    for (const tc of click.out) {
+      const dt = t - tc;
+      if (dt >= -0.06 && dt <= 0.14) press = Math.max(press, 1 - Math.abs(dt - 0.03) / 0.12);
+      if (dt >= 0 && dt <= 0.55) {
+        const k = dt / 0.55, rad = (12 + 34 * easeOut(k)) * clamp(zoom / 1.6, 0.9, 1.3);
+        ctx.save(); ctx.globalAlpha = alpha;
+        ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(23, 101, 107, ${0.16 * (1 - k)})`; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = `rgba(23, 101, 107, ${0.75 * (1 - k)})`; ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+  size *= 1 - 0.12 * clamp(press, 0, 1);
+  ctx.save();
+  roundRect(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
+  ctx.globalAlpha = alpha;
+  ctx.translate(p.x, p.y); ctx.scale(size, size);
+  ctx.shadowColor = "rgba(0, 0, 0, 0.28)"; ctx.shadowBlur = 5; ctx.shadowOffsetY = 1.5;
+  ctx.fillStyle = "#ffffff"; ctx.fill(ARROW);
+  ctx.shadowColor = "transparent";
+  ctx.lineWidth = 1.15; ctx.lineJoin = "round"; ctx.strokeStyle = "#1c2422"; ctx.stroke(ARROW);
+  ctx.restore();
+  return `${p.x.toFixed(1)},${p.y.toFixed(1)},${size.toFixed(3)}`;
+}
+
+function fadeWindow(t, start, end, fade = 0.3) { return Math.min(smooth(t, start, start + fade), 1 - smooth(t, end - fade, end)); }
+
+function setFx(el, opacity, dy = 0) {
+  el.style.opacity = opacity.toFixed(3);
+  el.style.transform = `translateY(${dy.toFixed(2)}px)`;
+  return opacity.toFixed(3) + ":" + dy.toFixed(1);
+}
+
+window.renderFrame = async t => {
+  const key = [];
+  const index = segmentAt(t);
+  const seg = D.segments[index];
+  const ts = srcTime(t, index);
+  const frame = frameAt(ts);
+  const cam = cameraAt(t);
+  key.push(frame.file, cam.x.toFixed(2), cam.y.toFixed(2), cam.w.toFixed(3));
+
+  ctx.clearRect(0, 0, W, H);
+  // window shadow + frame
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 59, 51, 0.16)"; ctx.shadowBlur = 48; ctx.shadowOffsetY = 18;
+  roundRect(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.fillStyle = "#f4f7f8"; ctx.fill();
+  ctx.restore();
+
+  const dissolve = seg.dissolve && t < seg.out[0] + seg.dissolve ? smooth(t, seg.out[0], seg.out[0] + seg.dissolve) : 1;
+  if (dissolve < 1) {
+    const prevT = seg.out[0] - 1e-4;
+    const prevFrame = frameAt(srcTime(prevT, index - 1));
+    drawPage(await image(prevFrame.url), cameraAt(prevT), 1);
+    key.push("d" + dissolve.toFixed(3), prevFrame.file);
+  }
+  drawPage(await image(frame.url), cam, dissolve < 1 ? easeInOut(dissolve) : 1);
+  drawSpotlights(t, cam);
+  key.push(D.spotlights.map(s => Math.min(smooth(t, s.t0, s.t0 + 0.4), 1 - smooth(t, s.t1 - 0.35, s.t1)).toFixed(3)).join(","));
+
+  const cursorAlpha = Math.min(smooth(t, D.cursor.in, D.cursor.in + 0.3), 1 - smooth(t, D.cursor.out - 0.3, D.cursor.out)) * (dissolve < 1 ? easeInOut(dissolve) : 1);
+  key.push(drawCursor(t, ts, cam, cursorAlpha), cursorAlpha.toFixed(3));
+  ctx.save(); roundRect(ctx, WIN.x + 0.5, WIN.y + 0.5, WIN.w - 1, WIN.h - 1, WIN.r);
+  ctx.lineWidth = 1; ctx.strokeStyle = "rgba(15, 59, 51, 0.14)"; ctx.stroke(); ctx.restore();
+
+  // step tracker
+  let active = 0; for (const step of D.steps) if (t >= step.t) active = step.index;
+  [...document.querySelectorAll(".step")].forEach((el, i) => { el.className = "step" + (i === active ? " on" : i < active ? " done" : ""); });
+  key.push("s" + active);
+
+  // captions
+  const cap = D.captions.find(c => t >= c.start - 0.01 && t < c.end);
+  const capEl = $("caption");
+  if (cap) { if (capEl.textContent !== cap.text) capEl.textContent = cap.text; const o = fadeWindow(t, cap.start, cap.end, 0.35); key.push(cap.text, setFx(capEl, o, 10 * (1 - easeOut(smooth(t, cap.start, cap.start + 0.45))))); }
+  else { capEl.style.opacity = 0; key.push("nocap"); }
+  const nar = D.narrationCues.find(c => t >= c.start - 0.01 && t < c.end);
+  const narEl = $("narration");
+  if (nar) { if (narEl.textContent !== nar.text) narEl.textContent = nar.text; key.push(nar.text, setFx(narEl, fadeWindow(t, nar.start, nar.end, 0.2))); }
+  else { narEl.style.opacity = 0; }
+
+  // ending card
+  const e = D.ending, end = $("end");
+  const eo = easeInOut(smooth(t, e.start, e.start + e.fade));
+  end.style.opacity = eo.toFixed(3); key.push("e" + eo.toFixed(3));
+  if (eo > 0) {
+    const base = e.start + e.fade, pace = e.pace ?? 1;
+    const rise = (el, offset, dur = 0.9) => { const at = base + offset * pace; dur *= Math.max(pace, 0.75); const k = easeOut(smooth(t, at, at + dur)); return setFx(el, k, 18 * (1 - k)); };
+    key.push(rise($("endBrand"), -0.2), rise($("endTagline"), 0.7), rise($("endRule"), 1.5, 0.6),
+      rise($("endPlatform"), 1.7), rise($("endHumanity"), 2.0), rise($("endNote"), 2.3, 0.6));
+  }
+  return key.join("|");
+};
+
+// Thumbnail: real capture region on the right, title on the left.
+window.renderThumbnail = async (title, sub, frameUrl, rect) => {
+  $("thumb").style.display = "block";
+  ["top", "band", "foot", "end"].forEach(id => $(id).style.display = "none");
+  $("thumbTitle").innerHTML = title; $("thumbSub").innerHTML = sub;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#f5f2ea"; ctx.fillRect(0, 0, W, H);
+  const box = { x: 820, y: 150, w: 1030, h: 780, r: 18 };
+  const img = await image(frameUrl);
+  const scale = box.w / rect.w, h = box.h / scale;
+  ctx.save(); ctx.shadowColor = "rgba(15, 59, 51, 0.18)"; ctx.shadowBlur = 50; ctx.shadowOffsetY = 20;
+  roundRect(ctx, box.x, box.y, box.w, box.h, box.r); ctx.fillStyle = "#f4f7f8"; ctx.fill(); ctx.restore();
+  ctx.save(); roundRect(ctx, box.x, box.y, box.w, box.h, box.r); ctx.clip();
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, rect.x * D.dsf, (rect.y + rect.h / 2 - h / 2) * D.dsf, rect.w * D.dsf, h * D.dsf, box.x, box.y, box.w, box.h);
+  ctx.restore();
+  ctx.save(); roundRect(ctx, box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1, box.r); ctx.strokeStyle = "rgba(15,59,51,0.16)"; ctx.stroke(); ctx.restore();
+  await document.fonts.ready;
+};
+</script>
+</body>
+</html>
