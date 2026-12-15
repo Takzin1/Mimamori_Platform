@@ -118,6 +118,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/20260731_aws_snow_ai.sql
           psql -v ON_ERROR_STOP=1 -f db/20260927_atomic_invariants.sql
           psql -v ON_ERROR_STOP=1 -f db/20260927_production_readiness.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261214_regulatory.sql
 
       - name: Verify migration objects and privileges
         run: |
@@ -128,3 +129,4 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f db/test_20260927_atomic_invariants.sql
           psql -v ON_ERROR_STOP=1 -f db/test_20260927_production_readiness.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261214_regulatory.sql

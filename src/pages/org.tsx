@@ -106,6 +106,7 @@ export default function OrgDashboard() {
         <div style={{ ...s.card, maxWidth: 420 }}>
           <h1 style={{ fontSize: 20, margin: "0 0 4px" }}>🏢 見守りくん 支援機関ダッシュボード</h1>
           <p style={{ fontSize: 13, color: "#777", margin: "0 0 16px" }}>社会福祉協議会・地域包括支援センター向け</p>
+          <a href="/regulatory" style={{ display: "inline-block", marginBottom: 12, color: "#17656b" }}>制度改定管理</a>
           <div style={{ display: "grid", gap: 10 }}>
             <input style={s.input} placeholder="組織ID（例: shakyo-demo）" value={creds.orgId} onChange={(e) => setCreds({ ...creds, orgId: e.target.value })} />
             <input style={s.input} type="password" placeholder="アクセスキー" value={creds.accessKey} onChange={(e) => setCreds({ ...creds, accessKey: e.target.value })} />
