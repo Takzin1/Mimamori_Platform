@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-14",
+  "cutoffs": {
+    "version": "evidence/1",
+    "routeLimit": 40,
+    "candidatesPerChange": 80,
+    "retainedPerChange": 24,
+    "maxTrace": 1800,
+    "legacyVectorGate": 0.18,
+    "optionalVectorGate": 0.55
+  },
+  "integrated": {
+    "temporal": true,
+    "aliases": true,
+    "obligations": true,
+    "rerank": true,
+    "graph": true
+  },
+  "development": "Phase I synthetic plus Phase II public and synthetic for error analysis",
+  "final": "new ministry excerpts and statutory families plus novel synthetic; no final scores used to choose policy"
+}

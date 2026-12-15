@@ -1,0 +1,272 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: 見守りくん寒冷地仕様 - Bedrock方言標準化と未対応案件再通知
+
+Parameters:
+  NormalizerSecretName:
+    Type: String
+    Default: mimamori/demo/normalizer
+  EscalatorSecretName:
+    Type: String
+    Default: mimamori/demo/escalator
+  BedrockModelId:
+    Type: String
+    Default: jp.anthropic.claude-haiku-4-5-20251001-v1:0
+  BedrockFallbackModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+  AdminDashboardUrl:
+    Type: String
+    Default: ""
+  AlarmEmail:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 256
+    Tracing: Active
+    LoggingConfig:
+      LogFormat: JSON
+
+Resources:
+  SnowHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  NormalizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: normalizer/
+      Handler: index.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          BEDROCK_FALLBACK_MODEL_ID: !Ref BedrockFallbackModelId
+          NORMALIZER_SECRET_ID: !Ref NormalizerSecretName
+      Events:
+        Normalize:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SnowHttpApi
+            Path: /normalize
+            Method: POST
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Statement:
+            - Sid: ReadNormalizerSecret
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${NormalizerSecretName}-*
+            - Sid: InvokeBedrockNormalizerModels
+              Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
+                - !Sub arn:${AWS::Partition}:bedrock:ap-northeast-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                - !Sub arn:${AWS::Partition}:bedrock:ap-northeast-3::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockFallbackModelId}
+
+  EscalatorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: escalator/
+      Handler: index.handler
+      Timeout: 30
+      Environment:
+        Variables:
+          ESCALATOR_SECRET_ID: !Ref EscalatorSecretName
+          ADMIN_DASHBOARD_URL: !Ref AdminDashboardUrl
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - Statement:
+            - Sid: ReadEscalatorSecret
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EscalatorSecretName}-*
+
+  SchedulerDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: mimamori-niigata-scheduler-dlq
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  OperationsAlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: mimamori-niigata-operations
+
+  OperationsAlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+      TopicArn: !Ref OperationsAlarmTopic
+
+  NormalizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${NormalizerFunction}
+      RetentionInDays: 30
+
+  EscalatorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${EscalatorFunction}
+      RetentionInDays: 30
+
+  NormalizerFallbackMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref NormalizerLogGroup
+      FilterPattern: '{ $.aiMode = "fallback" }'
+      MetricTransformations:
+        - MetricNamespace: Mimamori/Snow
+          MetricName: NormalizerFallback
+          MetricValue: "1"
+          DefaultValue: 0
+
+  NormalizerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 方言標準化Lambdaでエラーが発生
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref NormalizerFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperationsAlarmTopic]
+
+  NormalizerDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 方言標準化Lambdaのp95が4.5秒を超過
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref NormalizerFunction
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 4500
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperationsAlarmTopic]
+
+  NormalizerFallbackAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 5分間に方言標準化フォールバックが3件以上
+      Namespace: Mimamori/Snow
+      MetricName: NormalizerFallback
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperationsAlarmTopic]
+
+  EscalatorErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 未対応案件再通知Lambdaでエラーが発生
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref EscalatorFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperationsAlarmTopic]
+
+  SchedulerDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: EventBridge SchedulerのDLQにメッセージあり
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt SchedulerDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperationsAlarmTopic]
+
+  SchedulerExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeEscalatorAndWriteDlq
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt EscalatorFunction.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt SchedulerDeadLetterQueue.Arn
+
+  EscalationSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: mimamori-niigata-escalation-check
+      Description: 未対応の雪国案件を5分ごとに確認
+      ScheduleExpression: rate(5 minutes)
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      State: ENABLED
+      Target:
+        Arn: !GetAtt EscalatorFunction.Arn
+        RoleArn: !GetAtt SchedulerExecutionRole.Arn
+        DeadLetterConfig:
+          Arn: !GetAtt SchedulerDeadLetterQueue.Arn
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 3600
+          MaximumRetryAttempts: 3
+
+Outputs:
+  NormalizerUrl:
+    Description: VercelのAWS_NORMALIZER_URLへ設定
+    Value: !Sub https://${SnowHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/normalize
+  EscalatorFunctionName:
+    Value: !Ref EscalatorFunction
+  SchedulerDlqUrl:
+    Value: !Ref SchedulerDeadLetterQueue
+  OperationsAlarmTopicArn:
+    Value: !Ref OperationsAlarmTopic

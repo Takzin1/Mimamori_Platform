@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test-only string used by the isolated signed-download fixture"
+condition = "AND"
+paths = ['''^tests/regulatory-api-phase-ii\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*process\.env\.REGULATORY_DOWNLOAD_SECRET = "synthetic-012345678901234567890123456789";\s*$''']

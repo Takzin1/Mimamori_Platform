@@ -1,0 +1,66 @@
+{
+  "dataset": {
+    "origin": "synthetic",
+    "cases": 8,
+    "asOf": "2026-12-14"
+  },
+  "methods": {
+    "A": {
+      "cases": 0,
+      "status": "not_measured"
+    },
+    "B": {
+      "cases": 0,
+      "status": "not_measured"
+    },
+    "C": {
+      "cases": 8,
+      "editCases": 0,
+      "precision": 0.3,
+      "recall": 0.6,
+      "f1": 0.4,
+      "recallAt5": 0.8,
+      "wrongEditRate": null,
+      "missedEditRate": null,
+      "citationAccuracy": null,
+      "unsupportedGenerationRate": null,
+      "unchangedSegmentRetention": null,
+      "reviewSeconds": null,
+      "totalSeconds": null,
+      "tokens": 0,
+      "apiCost": 0,
+      "inferenceMs": null,
+      "manualEdits": null
+    },
+    "D": {
+      "cases": 8,
+      "editCases": 8,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "recallAt5": 1,
+      "wrongEditRate": 0,
+      "missedEditRate": 0,
+      "citationAccuracy": 1,
+      "unsupportedGenerationRate": 0,
+      "unchangedSegmentRetention": 1,
+      "reviewSeconds": null,
+      "totalSeconds": null,
+      "tokens": 0,
+      "apiCost": 0,
+      "inferenceMs": null,
+      "manualEdits": 0
+    }
+  },
+  "analysisLatencyMs": {
+    "measurements": 240,
+    "p50": 0.08816099999995686,
+    "p95": 0.4333679999999731
+  },
+  "businessTimeTargetsMinutes": [
+    60,
+    40,
+    30
+  ],
+  "businessBaselineMinutesToValidate": 120
+}

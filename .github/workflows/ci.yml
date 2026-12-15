@@ -1,0 +1,174 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test, build, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            aws/normalizer/package-lock.json
+            aws/escalator/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Install Lambda dependencies
+        run: |
+          npm ci --prefix aws/normalizer
+          npm ci --prefix aws/escalator
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Unit tests
+        run: |
+          npm test
+          npm run test:aws
+
+      - name: Reproduce benchmark invariants
+        run: node scripts/check-regulatory-benchmarks.mjs
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://db.test.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-build-only
+          SUPABASE_SERVICE_ROLE_KEY: synthetic-build-only
+        run: npm run build
+
+      - name: Regulatory Chromium E2E
+        env:
+          REGULATORY_DEMO: "true"
+          NEXT_PUBLIC_SUPABASE_URL: https://db.test.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-build-only
+          SUPABASE_SERVICE_ROLE_KEY: synthetic-build-only
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3000 > /tmp/mimamori-ci.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/regulatory > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run test:regulatory:e2e
+
+      - name: Dependency audit
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --omit=dev --audit-level=high --prefix aws/normalizer
+          npm audit --omit=dev --audit-level=high --prefix aws/escalator
+
+      - name: Setup AWS SAM
+        uses: aws-actions/setup-sam@v3
+
+      - name: Validate SAM template
+        run: sam validate --lint --template-file aws/template.yaml
+
+      - name: Build Lambda packages
+        run: sam build --template-file aws/template.yaml
+
+  secret-scan:
+    name: Git history secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan commits with Gitleaks
+        run: |
+          scanner=$(mktemp -d)
+          base=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
+          archive=gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --max-time 60 "$base/$archive" -o "$scanner/$archive"
+          curl --fail --silent --show-error --location --max-time 60 "$base/gitleaks_8.30.1_checksums.txt" -o "$scanner/checksums.txt"
+          (cd "$scanner" && awk '/_linux_x64\.tar\.gz$/ {print}' checksums.txt | sha256sum --check - && tar -xzf "$archive" gitleaks)
+          "$scanner/gitleaks" git --redact=100 --no-banner --log-opts='HEAD' .
+
+  db-invariants:
+    name: PostgreSQL atomic invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: mimamori_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mimamori_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: mimamori_ci
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Create Supabase-compatible roles
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+          SQL
+
+      - name: Apply canonical clean-install schema
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase-schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations_v1.9.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260731_aws_snow_ai.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260927_atomic_invariants.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260927_production_readiness.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261214_regulatory.sql
+
+      - name: Verify migration objects and privileges
+        run: |
+          psql -v ON_ERROR_STOP=1 -f db/verify_aws_snow_ai.sql
+          psql -v ON_ERROR_STOP=1 -f db/verify_20260927_atomic_invariants.sql
+
+      - name: Exercise DB invariants
+        run: |
+          psql -v ON_ERROR_STOP=1 -f db/test_20260927_atomic_invariants.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20260927_production_readiness.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261214_regulatory.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261215_regulatory_phase_ii.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261215_regulatory_phase_ii.sql
+          psql -v ON_ERROR_STOP=1 -f db/20261216_regulatory_phase_iii.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20261216_regulatory_phase_iii.sql

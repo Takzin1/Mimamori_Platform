@@ -1,0 +1,17 @@
+name: 機能・研究 / Feature or research
+description: 現場の課題、実装、検証計画を提案
+title: "[Proposal] "
+body:
+  - type: textarea
+    id: purpose
+    attributes:
+      label: 誰のどの作業を改善するか
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 期待する結果と確認方法
+      description: 既知の適用条件、評価データの出典、関連Issueがあれば含めてください。
+    validations:
+      required: true

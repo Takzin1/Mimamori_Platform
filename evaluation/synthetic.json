@@ -1,0 +1,86 @@
+[
+  {
+    "id": "retention",
+    "origin": "synthetic",
+    "before": "第3条　点検記録は30日間保存する。",
+    "after": "第3条　点検記録は60日間保存する。",
+    "documents": [
+      {"id":"manual","text":"保管方針\n架空市運営要領第3条に従う。点検記録は30日間保存する。\n鍵の所在を確認する。"},
+      {"id":"check","text":"月次確認\n保管手順は [[manual]] を参照する。"},
+      {"id":"training","text":"研修記録は30日間保存する。"}
+    ],
+    "expected": {"manual:1":"DIRECT_IMPACT", "check:1":"INDIRECT_IMPACT"},
+    "edits": {"manual:1":"架空市運営要領第3条に従う。点検記録は60日間保存する。"}
+  },
+  {
+    "id": "deadline",
+    "origin": "synthetic",
+    "before": "第5条　報告書は7日以内に提出する。",
+    "after": "第5条　報告書は14日以内に提出する。",
+    "documents": [
+      {"id":"manual","text":"架空市運営要領第5条に従う。報告書は7日以内に提出する。\n指定様式を使用する。"},
+      {"id":"other","text":"交通費報告書は7日以内に提出する。"}
+    ],
+    "expected": {"manual:0":"DIRECT_IMPACT"},
+    "edits": {"manual:0":"架空市運営要領第5条に従う。報告書は14日以内に提出する。"}
+  },
+  {
+    "id": "renumbering",
+    "origin": "synthetic",
+    "before": "第3条　点検記録は30日間保存する。",
+    "after": "第8条　点検記録は30日間保存する。",
+    "documents": [{"id":"manual","text":"架空市運営要領第3条に従う。点検記録は30日間保存する。\n電子保管する。"}],
+    "expected": {},
+    "edits": {}
+  },
+  {
+    "id": "future",
+    "origin": "synthetic",
+    "effective_date": "2028-04-01",
+    "before": "第3条　点検記録は30日間保存する。",
+    "after": "第3条　点検記録は60日間保存する。",
+    "documents": [{"id":"manual","text":"架空市運営要領第3条に従う。点検記録は30日間保存する。\n電子保管する。"}],
+    "expected": {"manual:0":"HUMAN_REVIEW_REQUIRED"},
+    "edits": {}
+  },
+  {
+    "id": "service-mismatch",
+    "origin": "synthetic",
+    "before": "第3条　点検記録は30日間保存する。",
+    "after": "第3条　点検記録は60日間保存する。",
+    "documents": [{"id":"manual","service":"訪問介護","text":"架空市運営要領第3条に従う。点検記録は30日間保存する。"}],
+    "expected": {"manual:0":"NO_IMPACT"},
+    "edits": {}
+  },
+  {
+    "id": "transition",
+    "origin": "synthetic",
+    "before": "附則\n（経過措置）\n第3条　旧様式は30日間使用できる。",
+    "after": "附則\n（経過措置）\n第3条　旧様式は60日間使用できる。",
+    "documents": [{"id":"manual","text":"架空市運営要領第3条に従う。旧様式は30日間使用できる。"}],
+    "expected": {"manual:0":"HUMAN_REVIEW_REQUIRED"},
+    "edits": {}
+  },
+  {
+    "id": "exception",
+    "origin": "synthetic",
+    "before": "第6条　月末に提出する。ただし保守期間を除く。",
+    "after": "第6条　月末に提出する。ただし休日と保守期間を除く。",
+    "documents": [{"id":"manual","text":"架空市運営要領第6条に従う。月末に提出する。ただし保守期間を除く。"}],
+    "expected": {"manual:0":"HUMAN_REVIEW_REQUIRED"},
+    "edits": {}
+  },
+  {
+    "id": "approved-wording",
+    "origin": "synthetic",
+    "before": "第4条　管理者に報告しなければならない。",
+    "after": "第4条　施設長に報告しなければならない。",
+    "documents": [
+      {"id":"manual","text":"架空市運営要領第4条に従う。管理者に報告しなければならない。\n記録用紙を保管する。"},
+      {"id":"ref","text":"役割分担は [[manual]] を参照する。"},
+      {"id":"other","text":"給与明細書は事務担当者に報告する。"}
+    ],
+    "expected": {"manual:0":"DIRECT_IMPACT", "ref:0":"INDIRECT_IMPACT"},
+    "edits": {"manual:0":"架空市運営要領第4条に従う。施設長に報告しなければならない。"}
+  }
+]

@@ -1,0 +1,24 @@
+name: 不具合 / Bug
+description: 合成資料で再現できる不具合を報告
+title: "[Bug] "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 発生したことと期待した結果
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 再現手順と環境
+      description: 版またはSHAと、合成資料のみを使用した手順を記載してください。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: データ
+      options:
+        - label: 個人情報、施設の内部資料、認証情報を記載していません。
+          required: true

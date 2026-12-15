@@ -1,0 +1,9 @@
+{
+  "name": "mimamori-snow-escalator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1100.0"
+  }
+}
