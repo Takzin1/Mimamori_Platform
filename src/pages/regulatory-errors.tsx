@@ -14,7 +14,7 @@ export default function ErrorAnalysisPage() {
   return <div className={styles.app}>
     <Head><title>検索評価と失敗例 | 見守りくん</title></Head>
     <aside className={styles.sidebar}><Link href="/regulatory" className={styles.brand}>
-      <span aria-hidden className={styles.mark}>見</span><span>見守りくん<small>制度改定管理</small></span>
+      <span aria-hidden className={styles.mark}><img src="/brand/mimamori-kun.png" alt="" /></span><span>見守りくん<small>制度改定管理</small></span>
     </Link></aside>
     <main className={styles.main}>
       <header className={styles.header}><div><h1>検索評価と失敗例</h1>

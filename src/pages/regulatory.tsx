@@ -304,7 +304,7 @@ export default function RegulatoryPage() {
     <Head><title>制度改定管理 | 見守りくん</title><meta name="description" content="制度改定に伴う業務文書の影響分析と改訂管理" /></Head>
     <a className={styles.skip} href="#main">本文へ移動</a>
     <aside className={styles.sidebar}>
-      <a className={styles.brand} href="/"><span aria-hidden className={styles.mark}>見</span><span>見守りくん<small>制度改定管理</small></span></a>
+      <a className={styles.brand} href="/"><span aria-hidden className={styles.mark}><img src="/brand/mimamori-kun.png" alt="" /></span><span>見守りくん<small>制度改定管理</small></span></a>
       <nav aria-label="制度改定管理">
         {tabs.map(item => <button key={item.id} className={item.id === tab ? styles.navActive : ""} aria-current={item.id === tab ? "page" : undefined}
           onClick={() => { setTab(item.id); setFault(""); setMessage(""); }}><span aria-hidden>{item.icon}</span>{item.label}</button>)}
