@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software or evaluation protocol in research, cite the repository and record the evaluated Git commit."
+type: software
+title: "MimamoriPlatform — 見守りくん"
+authors:
+  - family-names: Yumita
+    given-names: Takahito
+repository-code: "https://github.com/Takzin1/Mimamori_Platform"
+keywords:
+  - regtech
+  - long-term care
+  - regulatory change
+  - document intelligence
