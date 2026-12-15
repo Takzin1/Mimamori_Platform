@@ -1,17 +1,21 @@
+import { INDEX_MODEL } from "@/lib/regulatory/analysis";
+import { restoreIndex, type IndexDocument } from "@/lib/regulatory/persistent-index";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { editor, requireDocument } from "@/lib/regulatory/access";
+import { canView, editor, requireDocument } from "@/lib/regulatory/access";
 import { issueDownload, verifyDownload } from "@/lib/regulatory/download";
 import { seedDemo } from "@/lib/regulatory/demo";
 import { egovLawId, listEgovRevisions } from "@/lib/regulatory/ingestion";
-import { emptyWorkspace, id, isoDate, jstToday, RegError, type Workspace } from "@/lib/regulatory/model";
+import { emptyWorkspace, id, isoDate, jstToday, RegError, latest, type Workspace } from "@/lib/regulatory/model";
 import { auditEvent, commandSchema, execute, must, verifyAudit,
   type Actor, type AuditEvent, type Command } from "@/lib/regulatory/workflow";
 import { analysisJobView } from "@/lib/regulatory/jobs";
 import { watchView } from "@/lib/regulatory/monitor";
+import { regulatoryTwin } from "@/lib/regulatory/twin";
 import { simulate } from "@/lib/regulatory/simulation";
+import { reviewEvent } from "@/lib/regulatory/telemetry";
 import { timeline } from "@/lib/regulatory/temporal";
 import { inspectProposal } from "@/lib/regulatory/verification";
 import { auditCsv, auditMetadata, maskContact, workspaceView } from "@/lib/regulatory/views";
@@ -22,9 +26,11 @@ const readSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("view"), runId: id.optional() }).strict(),
   z.object({ action: z.literal("monitor_view") }).strict(),
   z.object({ action: z.literal("analysis_jobs") }).strict(),
+  reviewEvent,
+  z.object({ action: z.literal("review_metrics") }).strict(),
   z.object({ action: z.literal("timeline"), validOn: isoDate.optional(),
     knownAt: z.iso.datetime({ offset: true }).optional() }).strict(),
-  z.object({ action: z.literal("simulate"), pairs: z.array(z.object({ before: id, after: id }).strict()).min(1).max(5),
+  z.object({ action: z.enum(["simulate", "twin"]), pairs: z.array(z.object({ before: id, after: id }).strict()).min(1).max(5),
     validOn: isoDate.optional(), knownAt: z.iso.datetime({ offset: true }).optional() }).strict(),
   z.object({ action: z.literal("verify"), proposalId: id }).strict(),
   z.object({ action: z.literal("egov_revisions"), lawId: egovLawId }).strict(),
@@ -45,6 +51,8 @@ interface Store {
   actor: Actor;
   read(): Promise<Snapshot>;
   commit(snapshot: Snapshot, state: Workspace, evt: AuditEvent): Promise<boolean>;
+  loadIndex?(): Promise<unknown>;
+  saveIndex?(documents: IndexDocument[]): Promise<void>;
   events(revision: number): Promise<AuditEvent[]>;
 }
 
@@ -107,6 +115,26 @@ async function productionStore(org: string, token: string, project: boolean): Pr
       if (error || typeof data !== "boolean") throw new RegError(503, "STORAGE_UNAVAILABLE");
       return data;
     },
+    async loadIndex() {
+      const { data, error } = await supabaseAdmin.rpc("regulatory_index_load_v3", { p_org: org, p_actor: userId, p_model: INDEX_MODEL });
+      return error ? null : data;
+    },
+    async saveIndex(documents) {
+      // Keep each RPC below the API payload cap while preserving document atomicity.
+      let batch: IndexDocument[] = [];
+      let bytes = 0;
+      async function save() {
+        if (batch.length) await supabaseAdmin.rpc("regulatory_index_save_v3",
+          { p_org: org, p_actor: userId, p_payload: batch });
+      }
+      for (const doc of documents) {
+        const size = Buffer.byteLength(JSON.stringify(doc));
+        if (size > 1_400_000) continue;
+        if (bytes + size > 2_500_000 || batch.length >= 25) { await save(); batch = []; bytes = 0; }
+        batch.push(doc); bytes += size;
+      }
+      await save();
+    },
     async events(revision) {
       const events: AuditEvent[] = [];
       for (let offset = 0; offset < revision; offset += 100) {
@@ -129,10 +157,17 @@ async function mutate(store: Store, snapshot: Snapshot, command: Command, now: s
   if (Buffer.byteLength(JSON.stringify(snapshot.state)) > 22_000_000) throw new RegError(422, "WORKSPACE_QUOTA");
   const state = structuredClone(snapshot.state);
   try {
-    const detail = await execute(state, store.actor, command, now, jstToday());
+    const queued = command.action === "analysis_job_run" ?
+      state.analysisJobs?.find(job => job.id === command.jobId && job.actorId === store.actor.id) : undefined;
+    const evidenceSearch = command.action === "analyze" ? command.engine === "evidence" : queued?.input.engine === "evidence";
+    const index = evidenceSearch ? restoreIndex(store.loadIndex ? await store.loadIndex() : [],
+      latest(state).filter(doc => canView(store.actor, doc.document_id)),
+      [store.actor.tenant ?? "synthetic", store.actor.id].join(":")) : undefined;
+    const detail = await execute(state, store.actor, command, now, jstToday(), fetch, index);
     if (Buffer.byteLength(JSON.stringify(state)) > 22_000_000) throw new RegError(422, "WORKSPACE_QUOTA");
     const event = auditEvent(store.actor, command.action, now, detail, snapshot.head);
     if (!await store.commit(snapshot, state, event)) throw new RegError(409, "CONCURRENT_UPDATE_RETRY");
+    if (index?.snapshot?.length) await store.saveIndex?.(index.snapshot).catch(() => {});
     return detail;
   } catch (error) {
     // Failed authorized operations retain a code and execution ID without copying input into logs.
@@ -215,8 +250,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     switch (read.data.action) {
+      case "review_event":
+      case "review_metrics": {
+        if (demo || process.env.REGULATORY_REVIEW_METRICS !== "true")
+          throw new RegError(404, "METRICS_DISABLED");
+        const { data, error } = await supabaseAdmin.rpc("regulatory_review_metrics_v3", {
+          p_org: org.data!, p_actor: store.actor.id, p_event: read.data.action === "review_event" ? read.data : null,
+        });
+        if (error?.code === "42501") throw new RegError(403, "ORG_MEMBERSHIP_REQUIRED");
+        if (error || !data) throw new RegError(503, "STORAGE_UNAVAILABLE");
+        return res.status(200).json(data);
+      }
       case "view":
         return res.status(200).json({ ...workspaceView(snapshot.state, store.actor, read.data.runId),
+          metricsEnabled: !demo && process.env.REGULATORY_REVIEW_METRICS === "true",
           bedrockEnabled: !demo && editor(store.actor) && Boolean(process.env.REGULATORY_BEDROCK_MODEL_ID) });
       case "analysis_jobs":
         return res.status(200).json(analysisJobView(snapshot.state, store.actor, now));
@@ -229,7 +276,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(200).json(timeline(snapshot.state, read.data.validOn ?? jstToday(), knownAt, !read.data.knownAt));
       }
       case "simulate":
-        return res.status(200).json(simulate(snapshot.state, store.actor, read.data.pairs, read.data.validOn ?? jstToday(),
+      case "twin":
+        return res.status(200).json((read.data.action === "twin" ? regulatoryTwin : simulate)(snapshot.state, store.actor, read.data.pairs, read.data.validOn ?? jstToday(),
           read.data.knownAt ?? now, now, Boolean(read.data.knownAt)));
       case "verify": {
         const proposalId = read.data.proposalId;

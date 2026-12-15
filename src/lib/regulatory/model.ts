@@ -161,6 +161,7 @@ export interface Run {
   knownAt?: string;
   dependencies?: import("./dependencies").Dependency[];
   indexStats?: import("./analysis").IndexStats;
+  obligationEvidence?: import("./retrieval").RetrievalEvidence;
   corpus: { documentId: string; version: string }[];
   cycles: string[];
 }

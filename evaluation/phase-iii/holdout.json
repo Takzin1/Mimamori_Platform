@@ -1,0 +1,12 @@
+[
+  {"id":"loan-ledger","subject":"福祉用具貸与台帳","old":"福祉用具貸与台帳は2年間保存しなければならない。","after":"福祉用具貸与台帳は4年間保存しなければならない。","negative":"車両点検台帳は2年間保存しなければならない。","status":"DIRECT_IMPACT"},
+  {"id":"water-inspection","subject":"給水設備点検","old":"給水設備点検を年2回実施しなければならない。","after":"給水設備点検を年3回実施しなければならない。","negative":"配置面談を年2回実施しなければならない。","status":"DIRECT_IMPACT","linked":true},
+  {"id":"infection-supplies","subject":"感染対策物資","old":"感染対策物資を5箱備蓄しなければならない。","after":"感染対策物資を8箱備蓄しなければならない。","negative":"事務用品を5箱備蓄しなければならない。","status":"DIRECT_IMPACT"},
+  {"id":"rehab-report","subject":"機能訓練評価票","old":"機能訓練評価票は10日以内に提出しなければならない。","after":"機能訓練評価票は7日以内に提出しなければならない。","negative":"職員の研修報告は10日以内に提出しなければならない。","status":"DIRECT_IMPACT"},
+  {"id":"keys","subject":"入退室記録","old":"入退室記録は6か月保存しなければならない。","after":"入退室記録は8か月保存しなければならない。","negative":"集金記録は6か月保存しなければならない。","status":"HUMAN_REVIEW_REQUIRED","when":"future"},
+  {"id":"fee-temp","subject":"書類配送料","old":"書類配送料は1件につき50円を徴収するものとする。","after":"書類配送料は1件につき60円を徴収するものとする。","negative":"郵送用消耗品は1件につき50円を記録する。","status":"HUMAN_REVIEW_REQUIRED","when":"transition"},
+  {"id":"visit-plan","subject":"訪問計画案","old":"訪問計画案を月2回確認しなければならない。","after":"訪問計画案を月3回確認しなければならない。","negative":"利用明細を月2回確認しなければならない。","status":"HUMAN_REVIEW_REQUIRED","when":"unknown"},
+  {"id":"support-class","subject":"夜間支援報告","old":"夜間支援報告は3日以内に報告しなければならない。","after":"夜間支援報告は2日以内に報告しなければならない。","negative":"修理状況は3日以内に報告しなければならない。","status":"NO_IMPACT","when":"outside"},
+  {"id":"meal-exception","subject":"食形態の説明","old":"食形態の説明を実施しなければならない。ただし、当日辞退者を除く。","after":"食形態の説明を実施しなければならない。ただし、初回を辞退する場合を除く。","negative":"備品の取り扱いの説明を実施しなければならない。","status":"HUMAN_REVIEW_REQUIRED"},
+  {"id":"communal-record","subject":"地域交流記録","old":"地域交流記録は45日間保管するものとする。","after":"地域交流記録は45日間保管するものとする。","negative":"職員会議録は45日間保管するものとする。","status":"NO_IMPACT","when":"renumber"}
+]

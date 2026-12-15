@@ -1,0 +1,287 @@
+{
+  "metadata": {
+    "node": "v24.22.3",
+    "indexModel": "ja-character-bigram/1",
+    "parser": "business-doc/2",
+    "development": "Phase I synthetic 8",
+    "finalSyntheticCases": 12,
+    "publicQueries": 8,
+    "publicLabeledPairs": 64,
+    "asOf": "2026-12-14"
+  },
+  "finalSynthetic": {
+    "A": {
+      "search": {
+        "queries": 12,
+        "precision": 0.4090909090909091,
+        "recall": 0.8181818181818182,
+        "f1": 0.5454545454545454,
+        "recallAt5": 0.8181818181818182,
+        "tp": 9,
+        "fp": 13,
+        "fn": 2
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 144,
+        "p50Ms": 0.03996999999998252,
+        "p95Ms": 0.12434700000000021,
+        "p99Ms": 0.6799819999999954,
+        "embeddings": 0,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "B": {
+      "search": {
+        "queries": 12,
+        "precision": 0.4090909090909091,
+        "recall": 0.8181818181818182,
+        "f1": 0.5454545454545454,
+        "recallAt5": 0.8181818181818182,
+        "tp": 9,
+        "fp": 13,
+        "fn": 2
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 144,
+        "p50Ms": 0.037736999999992804,
+        "p95Ms": 0.15647500000000036,
+        "p99Ms": 2.0201439999999593,
+        "embeddings": 576,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "C": {
+      "search": {
+        "queries": 12,
+        "precision": 0.42857142857142855,
+        "recall": 0.8181818181818182,
+        "f1": 0.5625,
+        "recallAt5": 0.8181818181818182,
+        "tp": 9,
+        "fp": 12,
+        "fn": 2
+      },
+      "rewrite": {
+        "proposals": 9,
+        "wrongEditRate": 0.4444444444444444,
+        "missedEditRate": 0,
+        "citationAccuracy": null,
+        "retention": null,
+        "retainedSegments": 0
+      },
+      "compute": {
+        "searchSamples": 144,
+        "p50Ms": 0.08878299999997807,
+        "p95Ms": 0.2907769999999914,
+        "p99Ms": 0.6123900000000049,
+        "embeddings": 576,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "D": {
+      "search": {
+        "queries": 12,
+        "precision": 0.5238095238095238,
+        "recall": 1,
+        "f1": 0.6875,
+        "recallAt5": 1,
+        "tp": 11,
+        "fp": 10,
+        "fn": 0
+      },
+      "rewrite": {
+        "proposals": 5,
+        "wrongEditRate": 0,
+        "missedEditRate": 0,
+        "citationAccuracy": null,
+        "retention": null,
+        "retainedSegments": 0
+      },
+      "compute": {
+        "searchSamples": 144,
+        "p50Ms": 0.0735400000000368,
+        "p95Ms": 0.2367959999999698,
+        "p99Ms": 0.3854589999999689,
+        "embeddings": 576,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "E": {
+      "search": {
+        "queries": 12,
+        "precision": 0.5238095238095238,
+        "recall": 1,
+        "f1": 0.6875,
+        "recallAt5": 1,
+        "tp": 11,
+        "fp": 10,
+        "fn": 0
+      },
+      "rewrite": {
+        "proposals": 5,
+        "wrongEditRate": 0,
+        "missedEditRate": 0,
+        "citationAccuracy": 1,
+        "retention": 1,
+        "retainedSegments": 5
+      },
+      "compute": {
+        "searchSamples": 144,
+        "p50Ms": 0.05262900000002446,
+        "p95Ms": 0.24999599999995326,
+        "p99Ms": 0.45274999999998045,
+        "embeddings": 48,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    }
+  },
+  "public": {
+    "A": {
+      "search": {
+        "queries": 8,
+        "precision": 0.08771929824561403,
+        "recall": 1,
+        "f1": 0.16129032258064516,
+        "recallAt5": 1,
+        "tp": 5,
+        "fp": 52,
+        "fn": 0
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 96,
+        "p50Ms": 0.6849089999999478,
+        "p95Ms": 2.159273999999982,
+        "p99Ms": 7.17093200000005,
+        "embeddings": 0,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "B": {
+      "search": {
+        "queries": 8,
+        "precision": 0.12121212121212122,
+        "recall": 0.8,
+        "f1": 0.21052631578947367,
+        "recallAt5": 0.6,
+        "tp": 4,
+        "fp": 29,
+        "fn": 1
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 96,
+        "p50Ms": 0.6783389999999372,
+        "p95Ms": 1.6729229999999689,
+        "p99Ms": 2.290269999999964,
+        "embeddings": 10944,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "C": {
+      "search": {
+        "queries": 8,
+        "precision": 0.4,
+        "recall": 0.8,
+        "f1": 0.5333333333333333,
+        "recallAt5": 0.8,
+        "tp": 4,
+        "fp": 6,
+        "fn": 1
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 96,
+        "p50Ms": 0.9281039999999621,
+        "p95Ms": 2.0426390000000083,
+        "p99Ms": 4.530515000000037,
+        "embeddings": 10944,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "D": {
+      "search": {
+        "queries": 8,
+        "precision": 0.4,
+        "recall": 0.8,
+        "f1": 0.5333333333333333,
+        "recallAt5": 0.8,
+        "tp": 4,
+        "fp": 6,
+        "fn": 1
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 96,
+        "p50Ms": 0.9475840000000062,
+        "p95Ms": 2.006464000000051,
+        "p99Ms": 3.844204999999988,
+        "embeddings": 10944,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    },
+    "E": {
+      "search": {
+        "queries": 8,
+        "precision": 0.4,
+        "recall": 0.8,
+        "f1": 0.5333333333333333,
+        "recallAt5": 0.8,
+        "tp": 4,
+        "fp": 6,
+        "fn": 1
+      },
+      "rewrite": null,
+      "compute": {
+        "searchSamples": 96,
+        "p50Ms": 0.3029149999999845,
+        "p95Ms": 1.26615199999992,
+        "p99Ms": 1.8282360000000608,
+        "embeddings": 728,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    }
+  },
+  "differentialOneSegment": {
+    "equivalent": true,
+    "samplesPerMethod": 30,
+    "metrics": {
+      "full": {
+        "p50Ms": 3.1693910000000187,
+        "p95Ms": 5.463856999999962,
+        "p99Ms": 5.785600000000045,
+        "totalEmbeddings": 15120,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      },
+      "incremental": {
+        "p50Ms": 2.313904999999977,
+        "p95Ms": 3.809833000000026,
+        "p99Ms": 5.024428000000057,
+        "totalEmbeddings": 30,
+        "modelTokens": 0,
+        "paidApiCost": 0
+      }
+    }
+  },
+  "ooxml": {
+    "syntheticPackages": 4,
+    "structureVerified": 4,
+    "checkedParts": 20,
+    "unchangedParts": 20,
+    "structureRetention": 1,
+    "untouchedPartRetention": 1
+  }
+}

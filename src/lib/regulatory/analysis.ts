@@ -305,7 +305,11 @@ interface AnalysisOptions {
 export function analyze(before: Regulation, after: Regulation, documents: DocumentVersion[], asOf: string, id: string,
   options: AnalysisOptions = {}): Run {
   const cache = options.tenant ? (options.cache ?? processCache).forScope(options.tenant) : undefined;
-  const corpus = indexCorpus(documents, cache);
+  return analyzeCorpus(before, after, documents, asOf, id, indexCorpus(documents, cache), options, cache);
+}
+
+function analyzeCorpus(before: Regulation, after: Regulation, documents: DocumentVersion[], asOf: string, id: string,
+  corpus: ReturnType<typeof indexCorpus>, options: AnalysisOptions, cache?: Cache): Run {
   const documentIds = new Set(documents.map(doc => doc.document_id));
   const registered = (options.dependencies ?? []).filter(edge =>
     edge.kind !== "INFERRED" && [edge.from, edge.to].every(node => node.kind === "clause" || documentIds.has(node.id)));
@@ -461,4 +465,16 @@ export function analyze(before: Regulation, after: Regulation, documents: Docume
     cache.lastRun = structuredClone(run);
   }
   return run;
+}
+
+/** Shared raw lexical ranks. Consumers apply their own candidate budget and evidence policy. */
+export function lexicalIndex(documents: DocumentVersion[], cache?: DifferentialCache, scope = "lexical") {
+  const corpus = indexCorpus(documents, cache?.forScope(scope));
+  return {
+    stats: corpus.stats,
+    candidates: (before: Regulation, after: Regulation, change: Change) => rank(corpus, before, after, change)
+      .map(({ entry, ref, quote, bm25, vector }) => ({ document: entry.doc, segment: entry.segment, ref, quote, bm25, vector })),
+    withDependencies: (before: Regulation, after: Regulation, day: string, id: string, dependencies?: Dependency[]) =>
+      analyzeCorpus(before, after, documents, day, id, corpus, { dependencies, graph: true }),
+  };
 }

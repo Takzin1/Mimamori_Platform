@@ -1,6 +1,7 @@
 import { maskContact } from "./privacy";
 export { maskContact } from "./privacy";
 import { scopedWorkspace } from "./access";
+import { obligationGraph } from "./knowledge";
 import { impactGraph } from "./graph";
 import { latest, type Workspace } from "./model";
 import { must, proposalHash, type Actor, type AuditEvent } from "./workflow";
@@ -16,7 +17,7 @@ export function workspaceView(fullState: Workspace, actor: Actor, runId?: string
     documents: currentDocs.map(({ raw: _raw, segments, ...doc }) => ({
       ...doc, title: actor.grants?.[doc.document_id] === "view" ? maskContact(doc.title) : doc.title, segmentCount: segments.length,
     })),
-    runs: state.runs.map(({ changes, impacts, ...item }) => ({ ...item, changeCount: changes.length, impactCount: impacts.length })),
+    runs: state.runs.map(({ changes, impacts, obligationEvidence, dependencies, ...item }) => ({ ...item, changeCount: changes.length, impactCount: impacts.length })),
     run: run ? {
       ...run,
       dependencies: run.dependencies?.map(edge => ({ ...edge, evidence: maskContact(edge.evidence) })),
@@ -34,6 +35,7 @@ export function workspaceView(fullState: Workspace, actor: Actor, runId?: string
         original_text: maskContact(proposal.patch.original_text), proposed_text: maskContact(proposal.patch.proposed_text),
       } : proposal.patch })),
     graph: run ? impactGraph(state, run, actor) : null,
+    obligationsGraph: run?.obligationEvidence ? obligationGraph(state, run) : null,
   };
 }
 

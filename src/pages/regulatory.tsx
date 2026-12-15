@@ -1,3 +1,6 @@
+import { ObligationPanel, TwinFindings } from "@/components/regulatory/ObligationPanel";
+import type { regulatoryTwin } from "@/lib/regulatory/twin";
+import type { ReviewAction, ReviewMetrics } from "@/lib/regulatory/telemetry";
 import Head from "next/head";
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -58,7 +61,7 @@ const diffNames: Record<string, string> = {
 };
 
 type Credentials = { token: string; org?: string; demo: boolean };
-type DashboardView = WorkspaceView & { bedrockEnabled: boolean };
+type DashboardView = WorkspaceView & { bedrockEnabled: boolean; metricsEnabled?: boolean };
 type Tab = "overview" | "timeline" | "register" | "history";
 const tabs: { id: Tab; icon: string; label: string }[] = [
   { id: "overview", icon: "▦", label: "影響分析" }, { id: "register", icon: "▤", label: "文書・版の登録" },
@@ -108,6 +111,9 @@ function Changes({ before, after }: { before: string; after: string }) {
 }
 
 export default function RegulatoryPage() {
+  const [measurement, setMeasurement] = useState<string | null>(null);
+  const [metrics, setMetrics] = useState<ReviewMetrics | null>(null);
+  const [twinData, setTwinData] = useState<ReturnType<typeof regulatoryTwin> | null>(null);
   const [auth, setAuth] = useState<Credentials | null>(null);
   const [view, setView] = useState<DashboardView | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
@@ -161,6 +167,15 @@ export default function RegulatoryPage() {
     setChecked(null);
   }, [proposal?.decisionHash, proposal?.status, selection]);
 
+  function track(event: ReviewAction, details: { durationMs?: number; candidateCount?: number } = {}) {
+    if (!auth || !view?.metricsEnabled || !measurement) return;
+    void call(auth, { action: "review_event", event, consent: true, sessionId: measurement,
+      eventId: crypto.randomUUID(), ...details }).catch(() => {});
+  }
+  useEffect(() => {
+    if (proposal?.patch.proposal_id) track("PROPOSAL_DISPLAY");
+  }, [proposal?.patch.proposal_id]);
+
   const refresh = async (credentials: Credentials, runId?: string) => {
     const result: DashboardView = await (await call(credentials, { action: "view", ...(runId ? { runId } : {}) })).json();
     setView(result);
@@ -176,13 +191,26 @@ export default function RegulatoryPage() {
   }
   const send = (body: Record<string, unknown>, success: string) => during(async () => {
     if (!auth) return;
+    const started = performance.now();
+    if (body.action === "analyze") track(run ? "REANALYZE" : "ANALYSIS_START");
     try {
       await call(auth, body);
     } catch (error) {
       await refresh(auth, run?.id).catch(() => {});
       throw error;
     }
-    await refresh(auth, body.action === "analyze" ? undefined : run?.id);
+    const reloaded = await refresh(auth, body.action === "analyze" ? undefined : run?.id);
+    const durationMs = Math.min(180000, Math.round(performance.now() - started));
+    if (body.action === "analyze" && measurement && view?.metricsEnabled) {
+      // The start is recorded separately. Attach counts and elapsed API time as a single result sample.
+      void call(auth, { action: "review_event", event: "ANALYSIS_RESULT", consent: true, sessionId: measurement,
+        eventId: crypto.randomUUID(), durationMs, candidateCount: reloaded.run?.impacts.length ?? 0 }).catch(() => {});
+    }
+    if (body.action === "review") {
+      const action = body.decision === "edit" ? "EDIT" : body.decision === "approve" ? "APPROVE" :
+        body.decision === "reject" ? "REJECT" : null;
+      if (action) track(action, { durationMs });
+    }
     setMessage(success);
   });
 
@@ -252,6 +280,7 @@ export default function RegulatoryPage() {
   }
 
   const downloadFile = (body: Record<string, unknown>) => during(async () => {
+    const started = performance.now();
     const response = await call(auth, body);
     const uri = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
@@ -259,6 +288,7 @@ export default function RegulatoryPage() {
     link.download = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "regulatory-export";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(uri), 1000);
+    if (body.action === "output") track("EXPORT", { durationMs: Math.min(180000, Math.round(performance.now() - started)) });
     setMessage("ファイルを出力しました。");
   });
 
@@ -281,7 +311,7 @@ export default function RegulatoryPage() {
       </nav>
       <div className={styles.sideBottom}>
         <span aria-hidden>◉</span><div>{auth?.demo ? "デモ環境" : auth?.org ?? "組織ワークスペース"}<small>{auth ? roleName : "ログイン前"}</small></div>
-        {auth && <button onClick={() => { setAuth(null); setView(null); setAuditInfo(null); setMessage(""); setFault(""); setBefore(""); setAfter(""); setSelectedProposal(""); setSimulation(null); setExtraPairs([]); setTab("overview"); }}>終了</button>}
+        {auth && <button onClick={() => { setAuth(null); setView(null); setAuditInfo(null); setMessage(""); setFault(""); setBefore(""); setAfter(""); setSelectedProposal(""); setSimulation(null); setTwinData(null); setMeasurement(null); setMetrics(null); setExtraPairs([]); setTab("overview"); }}>終了</button>}
       </div>
     </aside>
     <main id="main" className={styles.main}>
@@ -343,7 +373,21 @@ export default function RegulatoryPage() {
                 setSimulation(await (await call(auth, { action: "simulate", pairs: [{ before, after }, ...extraPairs],
                   ...(validOn ? { validOn } : {}), ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) })).json());
               })}>適用前に試算</button>
+            <button className={styles.secondary} disabled={busy || !before || !after || before === after ||
+              extraPairs.some(pair => !pair.before || !pair.after || pair.before === pair.after)}
+              onClick={() => during(async () => {
+                setTwinData(await (await call(auth, { action: "twin", pairs: [{ before, after }, ...extraPairs],
+                  ...(validOn ? { validOn } : {}), ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) })).json());
+              })}>義務と文書の整合性を試算</button>
           </div>
+          {view.role !== "viewer" && <div className={styles.actions}>
+            <button className={styles.secondary} disabled={busy || !before || !after || before === after} onClick={() => {
+              setSelection(""); setChangeSelection(""); setNodeId(""); setSelectedProposal("");
+              return send({ action: "analyze", engine: "evidence", before, after, ...(validOn ? { validOn } : {}),
+                ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) }, "試験方式で抽出理由をまとめました。");
+            }}>義務・根拠で比較（試験）</button>
+            <a href="/regulatory-errors">公開資料での評価と失敗例</a>
+          </div>}
           <details className={styles.pastRun}><summary>複数の改定を重ねて試算</summary>
             {extraPairs.map((pair, index) => <div className={styles.formGrid} key={index}>
               {(["before", "after"] as const).map(side => <label key={side}>{side === "before" ? "追加の改定前" : "追加の改定後"}
@@ -362,6 +406,21 @@ export default function RegulatoryPage() {
           }}>{view.runs.map(result => <option key={result.id} value={result.id}>{result.asOf} · {result.beforeVersion} → {result.afterVersion} · {result.id.slice(0, 8)}</option>)}</select></label>}
         </Panel>
         {simulation && <SimulationResult result={simulation} />}
+        {twinData && <TwinFindings twin={twinData} />}
+        {view.metricsEnabled && <Panel title="確認操作の計測">
+          <label className={styles.check}><input type="checkbox" checked={!!measurement} onChange={event => {
+            setMeasurement(event.target.checked ? crypto.randomUUID() : null);
+            setMetrics(null);
+          }} />実証用の操作計測に同意する</label>
+          <p className={styles.caption}>90日以内の操作種類・所要時間・確認数を集計します。文書や入力欄の本文は送信しません。</p>
+          {measurement && <button className={styles.secondary} onClick={() => during(async () => {
+            setMetrics(await (await call(auth, { action: "review_metrics" })).json());
+          })}>自分の操作集計を表示</button>}
+          {metrics && <p>操作 {metrics.samples}件 · 確認箇所 {metrics.candidates}件 · 手動修正 {metrics.edits}件 ·
+            操作計測 {Math.round(metrics.measuredOperationMs / 1000)}秒 ·
+            出力までの経過 {metrics.completedSessions}回、合計 {Math.round(metrics.sessionElapsedMs / 1000)}秒</p>}
+        </Panel>}
+        {run?.obligationEvidence && <ObligationPanel evidence={run.obligationEvidence} changeId={change?.id} />}
         {run && <>
           {run.indexStats && <p className={styles.caption} aria-label="索引処理結果">
             再計算 {run.indexStats.embedded} 箇所 · 再利用 {run.indexStats.reused} 箇所 · 削除 {run.indexStats.deleted} 箇所
@@ -432,7 +491,7 @@ export default function RegulatoryPage() {
             {!proposal && <p className={styles.empty}>文書別の影響箇所から修正案を確認できます。</p>}
             {proposal && <div className={styles.review}>
               <div className={styles.reviewHead}><strong>状態　{states[proposal.status]}</strong><span className={styles.caption}>{proposal.patch.change_reason}</span></div>
-              <details><summary>根拠条項を確認</summary>{proposal.patch.source_citations.map(item => <p key={item.version_id}>
+              <details onToggle={event => { if (event.currentTarget.open) track("CITATION_OPEN"); }}><summary>根拠条項を確認</summary>{proposal.patch.source_citations.map(item => <p key={item.version_id}>
                 <strong>{item.version_id}</strong> · {item.path}<br />{item.quote}</p>)}{proposal.patch.risk_flags.some(flag => flag.startsWith("BEDROCK_")) &&
                 <p>モデルが追加確認を推奨しました。条文と業務上の適用条件を確認してください。</p>}</details>
               {!active && <Changes before={proposal.patch.original_text} after={proposal.patch.proposed_text} />}

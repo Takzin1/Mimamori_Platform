@@ -20,7 +20,7 @@ type ReviewInput = { system: string; payload: string };
 type ModelOutput = { text: string; inputTokens?: number; outputTokens?: number };
 type Invoke = (modelId: string, request: ReviewInput) => Promise<ModelOutput>;
 
-const invokeBedrock: Invoke = async (modelId, request) => {
+export const invokeBedrock: Invoke = async (modelId, request) => {
   const { BedrockRuntimeClient, ConverseCommand } = await import("@aws-sdk/client-bedrock-runtime");
   const client = new BedrockRuntimeClient({ region: process.env.REGULATORY_AWS_REGION ?? "ap-northeast-1", maxAttempts: 1 });
   try {

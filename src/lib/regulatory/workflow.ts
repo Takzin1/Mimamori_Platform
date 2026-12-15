@@ -1,3 +1,5 @@
+import { retrieveImpact, INTEGRATED_RETRIEVAL } from "./retrieval";
+import { exportIndex, type IndexSession } from "./persistent-index";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { analyze, applicability, numbers } from "./analysis";
@@ -9,7 +11,7 @@ import { assessPublicPatch } from "./bedrock";
 import { assertTiming, checkCurrentLaw, regulationAt, temporalWindow, timeline } from "./temporal";
 import { inspectProposal, verifyOutput, verifyIndependent } from "./verification";
 import { fileBytes, parseDocument } from "./documents";
-import { ingest, ingestionSchema } from "./ingestion";
+import { ingest, ingestionSchema, verifyStoredQuote } from "./ingestion";
 import { canonical, emptyWorkspace, format, id, latest, patchSchema, RegError, sha,
   type DocumentVersion, type Impact, type Proposal, type Regulation, type Run, type Workspace } from "./model";
 
@@ -138,7 +140,7 @@ async function apply(workspace: Workspace, proposal: Proposal, nowDate: string, 
 
 export async function execute(
   workspace: Workspace, actor: Actor, command: Command, now: string, today: string,
-  transport: typeof fetch = fetch,
+  transport: typeof fetch = fetch, index?: IndexSession,
 ): Promise<EventData> {
   authorize(workspace, actor, command);
   if (!actor.grants && (command.action === "review" || command.action === "apply" || command.action === "rollback" ||
@@ -166,7 +168,7 @@ export async function execute(
       return queueAnalysis(workspace, actor, command.input, now, today);
     case "analysis_job_run":
       return { ...await runAnalysisJob(workspace, actor, command.jobId, now, async input => {
-        const result = await execute(workspace, actor, { action: "analyze", ...input }, now, today, transport);
+        const result = await execute(workspace, actor, { action: "analyze", ...input }, now, today, transport, index);
         return String(result.runId);
       }) };
     case "monitor_register":
@@ -213,16 +215,20 @@ export async function execute(
         throw new RegError(400, "REVERSED_VERSIONS");
       const historical = command.knownAt ? { ...workspace, documents: workspace.documents.filter(doc =>
         doc.registered_at && Date.parse(doc.registered_at) <= Date.parse(knownAt)) } : workspace;
-      const run = analyze(before, after, latest(historical).filter(doc => canView(actor, doc.document_id)),
-        command.validOn ?? today, randomUUID(), {
-          tenant: actor.tenant ? actor.tenant + ":" + actor.id + ":" + sha(canonical(actor.grants ?? {})) : undefined,
-          dependencies: workspace.dependencies?.filter(edge => !edge.registeredAt || Date.parse(edge.registeredAt) <= Date.parse(knownAt)),
+      const documents = latest(historical).filter(doc => canView(actor, doc.document_id));
+      const dependencies = workspace.dependencies?.filter(edge => !edge.registeredAt || Date.parse(edge.registeredAt) <= Date.parse(knownAt));
+      const run = command.engine === "evidence"
+        ? retrieveImpact(before, after, documents, command.validOn ?? today, randomUUID(),
+          { ...INTEGRATED_RETRIEVAL, dependencies, cache: index?.cache, scope: index?.scope })
+        : analyze(before, after, documents, command.validOn ?? today, randomUUID(), {
+          tenant: actor.tenant ? actor.tenant + ":" + actor.id + ":" + sha(canonical(actor.grants ?? {})) : undefined, dependencies,
         });
+      if (index && command.engine === "evidence" && !command.knownAt) index.snapshot = exportIndex(index, documents);
       run.knownAt = knownAt;
       workspace.runs.push(run);
       return { runId: run.id, transitions: ["DETECTED", "ANALYZED"], sourceVersions: [run.beforeVersion, run.afterVersion],
         sourceHashes: [before.content_hash, after.content_hash], documents: run.corpus, changes: run.changes,
-        results: run.impacts, cycles: run.cycles, dependencies: run.dependencies, indexing: run.indexStats, searchVersion: "bm25-charcos-rrf/1", asOf: run.asOf, knownAt };
+        results: run.impacts, cycles: run.cycles, dependencies: run.dependencies, indexing: run.indexStats, searchVersion: run.obligationEvidence?.policy ?? "bm25-charcos-rrf/1", indexRestore: index?.state, asOf: run.asOf, knownAt };
     }
     case "propose": {
       const run = must(workspace.runs.find(item => item.id === command.runId));
@@ -234,6 +240,10 @@ export async function execute(
         if (!actor.grants && actor.role !== "reviewer") throw new RegError(403, "REVIEWER_REQUIRED");
         const [before, after] = pair(workspace, run.beforeVersion, run.afterVersion);
         if (before.source !== "egov" || after.source !== "egov") throw new RegError(422, "PUBLIC_EVIDENCE_REQUIRED");
+        const [oldQuote, newQuote] = proposal.patch.source_citations;
+        if (!await verifyStoredQuote(before, oldQuote.path, oldQuote.quote) ||
+            !await verifyStoredQuote(after, newQuote.path, newQuote.quote))
+          throw new RegError(422, "PUBLIC_EVIDENCE_REQUIRED");
         assessment = await assessPublicPatch(proposal.patch, process.env.REGULATORY_BEDROCK_MODEL_ID ?? "");
         if (assessment.risk !== "none") {
           proposal.status = "REVIEW_REQUIRED";

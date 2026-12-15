@@ -61,6 +61,16 @@ try {
   assert.equal(noAuth.status(), 401);
   assert.match(noAuth.headers()["cache-control"], /no-store/);
 
+  await page.getByRole("button", { name: "影響分析" }).click();
+  await page.getByRole("button", { name: "義務と文書の整合性を試算" }).click();
+  await page.getByRole("heading", { name: "改定前後の義務と文書の整合性" }).waitFor();
+  await page.getByRole("button", { name: "義務・根拠で比較（試験）" }).click();
+  await page.getByRole("heading", { name: "義務の変更と根拠" }).waitFor();
+  const evidencePage = await context.newPage();
+  await evidencePage.goto(base + "/regulatory-errors");
+  await evidencePage.getByRole("heading", { name: "検索評価と失敗例" }).waitFor();
+  await evidencePage.close();
+
   await page.getByRole("button", { name: "制度の時間軸" }).click();
   await page.getByRole("button", { name: "タイムラインを表示" }).click();
   await page.getByRole("heading", { name: "施行・適用予定カレンダー" }).waitFor();
