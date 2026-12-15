@@ -46,3 +46,18 @@ Gitleaks v8.30.1を公式配布のチェックサムで検証した。元の非�
 既存Issueを照会して重複がないことを確認し、Milestone 5件とIssue 10件を登録した。Repository DescriptionとTopicsは接続の管理権限不足（GitHub API HTTP 403）で更新できなかった。候補の説明文は「介護・福祉事業者向けの制度改定比較、根拠付き局所修正、承認・監査の研究開発基盤。」。候補のTopicsは `regtech`、`long-term-care`、`document-intelligence`、`rag`、`human-in-the-loop`、`audit-trail`、`nextjs`、`supabase`。 [マイルストーン](https://github.com/Takzin1/Mimamori_Platform/milestones) · [Issues #3–#12](https://github.com/Takzin1/Mimamori_Platform/issues?q=is%3Aissue) · [ロードマップ](ROADMAP.md)
 
 Genesisの候補タグは `v0.1.0-alpha.1`。正式発行は、統合PRの承認、CI、公開資料とライセンス範囲の確認を経て行う。Supabase・Bedrock本番実測、施設の実業務文書に基づく精度、現場の作業時間、定期取得の運用は未検証。次期開発は短い条項参照の取りこぼし、施設文書のラベル、独立検証の精度を優先する。 [リリース候補](docs/release/genesis.md) · [再現手順](docs/USER_GUIDE.md)
+
+## GitHubでの実行結果
+
+- 統合ブランチをPushし、`main` を基点にDraft PR #13を作成した。公開先の `main` と既存ドラフトPR #1・#2は変更していない。 [統合ブランチ](https://github.com/Takzin1/Mimamori_Platform/tree/integration/mimamori-platform-genesis) · [Draft PR #13](https://github.com/Takzin1/Mimamori_Platform/pull/13)
+- 検証したリリース候補コードは `de72dfb670853c79cfdb3e1092dc87dde38f2ddb`。GitHub CIで型・テスト・ビルド・依存監査、PostgreSQL、Gitleaksの3ジョブが成功した。公開候補の履歴スキャンと書き出しファイルのスキャンはいずれも検知0件だった。 [GitHub CI 実行結果](https://github.com/Takzin1/Mimamori_Platform/actions/runs/49517626719)
+- 同じSHAを指定し、`MimamoriPlatform — Genesis` の `v0.1.0-alpha.1` をプレリリースの下書きとして保存した。正式ReleaseとGitタグは未発行。 [Draft Release](https://github.com/Takzin1/Mimamori_Platform/releases/tag/untagged-30f84cdc050b45293cec)
+
+| yomiyasuで検査した最終稿 | lintの候補数（前 → 後） | 最終稿のハッシュ照合 |
+| --- | --- | --- |
+| 日本語README | 11 → 8 | 一致 |
+| 設計 | 4 → 3 | 一致 |
+| ロードマップ | 4 → 3 | 一致 |
+| 操作ガイド | 3 → 2 | 一致 |
+
+候補数は読みやすさの点数ではない。「版」と「ロードマップ」は文書の内容とGitHub上の管理項目を正確に指すため残した。READMEに追加したF1、テスト件数、p95は既報とGenesis再実行値を個別に照合した。
