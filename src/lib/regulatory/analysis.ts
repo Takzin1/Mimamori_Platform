@@ -193,7 +193,7 @@ export function applicability(reg: Regulation, doc: DocumentVersion, asOf: strin
   return "MATCH";
 }
 
-const referenceNumber = (value: string) => {
+export const referenceNumber = (value: string) => {
   const digits = "〇一二三四五六七八九";
   const unit: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
   const text = norm(value).replaceAll("零", "〇");

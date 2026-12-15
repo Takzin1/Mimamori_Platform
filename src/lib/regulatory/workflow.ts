@@ -1,3 +1,5 @@
+import { recoverRun } from "./recovery";
+import { checkSpan, makeSpan, overlaps } from "./span";
 import { retrieveImpact, INTEGRATED_RETRIEVAL } from "./retrieval";
 import { exportIndex, type IndexSession } from "./persistent-index";
 import { randomUUID } from "node:crypto";
@@ -41,7 +43,7 @@ export const commandSchema = z.discriminatedUnion("action", [
 export type Command = z.infer<typeof commandSchema>;
 export type Actor = { id: string; role: "viewer" | "staff" | "editor" | "reviewer"; grants?: Record<string, Access>; tenant?: string };
 type EventData = Record<string, unknown>;
-export const proposalHash = (proposal: Proposal) => sha(canonical(proposal.patch));
+export const proposalHash = (proposal: Proposal) => sha(canonical(proposal.span ? [proposal.patch, proposal.span] : proposal.patch));
 
 export function must<T>(value: T | undefined | null): T {
   if (value == null) throw new RegError(404, "NOT_FOUND");
@@ -78,6 +80,9 @@ function propose(workspace: Workspace, run: Run, impact: Impact, asOf: string, k
   ensureCurrent(workspace, doc);
   if (impact.kind !== "DIRECT_IMPACT" || !checkCurrentLaw(workspace, after, asOf, knownAt) || applicability(after, doc, asOf, change) !== "MATCH" || !change.before || !change.after)
     throw new RegError(409, "EVIDENCE_OR_SCOPE_REQUIRED");
+  const queue = run.recovery?.candidates.find(row => row.changeId === change.id && row.segmentId === segment.segment_id &&
+    row.version === doc.document_version && row.documentId === doc.document_id);
+  if (run.recovery && queue?.tier !== 1) throw new RegError(409, "EVIDENCE_OR_SCOPE_REQUIRED");
   if (workspace.proposals.some(item => item.patch.segment_id === segment.segment_id &&
     item.patch.document_version === doc.document_version && item.changeId === change.id &&
     !["REJECTED", "CONFLICT", "ROLLED_BACK"].includes(item.status))) throw new RegError(409, "PROPOSAL_EXISTS");
@@ -101,6 +106,13 @@ function propose(workspace: Workspace, run: Run, impact: Impact, asOf: string, k
     expected_before_hash: segment.content_hash, requires_human_review: true,
   });
   const proposal: Proposal = { patch, status: "PROPOSED", runId: run.id, changeId: change.id };
+  if (queue) {
+    proposal.span = makeSpan(patch.proposal_id, doc, segment, patch.proposed_text, queue.evidence.map(item => item.id), patch.change_reason);
+    if (workspace.proposals.some(item => !["REJECTED", "CONFLICT", "ROLLED_BACK", "VERIFIED"].includes(item.status) &&
+      (item.span ? overlaps(item.span, proposal.span!) : item.patch.document_id === doc.document_id &&
+        item.patch.document_version === doc.document_version && item.patch.segment_id === segment.segment_id)))
+      throw new RegError(409, "OVERLAPPING_SPAN");
+  }
   return proposal;
 }
 
@@ -127,7 +139,10 @@ async function apply(workspace: Workspace, proposal: Proposal, nowDate: string, 
   }
   const verification = await verifyIndependent(workspace, proposal, nowDate, now);
   if (verification.status !== "VERIFIED" && verification.status !== "WARNING") throw new RegError(422, "INDEPENDENT_VERIFICATION_BLOCKED");
-  const revised = await verifyOutput(doc, segment.segment_id, proposal.patch.proposed_text, randomUUID());
+  const span = proposal.span && checkSpan(proposal.span, doc, segment, proposal.patch.proposed_text,
+    run.recovery?.candidates.find(row => row.changeId === impact.changeId && row.segmentId === segment.segment_id)
+      ?.evidence.map(item => item.id) ?? []);
+  const revised = await verifyOutput(doc, segment.segment_id, proposal.patch.proposed_text, randomUUID(), span);
 
   workspace.documents.push({ ...revised, registered_at: now });
   proposal.appliedVersion = revised.document_version;
@@ -217,18 +232,20 @@ export async function execute(
         doc.registered_at && Date.parse(doc.registered_at) <= Date.parse(knownAt)) } : workspace;
       const documents = latest(historical).filter(doc => canView(actor, doc.document_id));
       const dependencies = workspace.dependencies?.filter(edge => !edge.registeredAt || Date.parse(edge.registeredAt) <= Date.parse(knownAt));
-      const run = command.engine === "evidence"
-        ? retrieveImpact(before, after, documents, command.validOn ?? today, randomUUID(),
+      const run = command.engine === "recovery"
+        ? recoverRun(before, after, documents, command.validOn ?? today, randomUUID(),
+          { dependencies, cache: index?.cache, scope: index?.scope })
+        : command.engine === "evidence" ? retrieveImpact(before, after, documents, command.validOn ?? today, randomUUID(),
           { ...INTEGRATED_RETRIEVAL, dependencies, cache: index?.cache, scope: index?.scope })
         : analyze(before, after, documents, command.validOn ?? today, randomUUID(), {
           tenant: actor.tenant ? actor.tenant + ":" + actor.id + ":" + sha(canonical(actor.grants ?? {})) : undefined, dependencies,
         });
-      if (index && command.engine === "evidence" && !command.knownAt) index.snapshot = exportIndex(index, documents);
+      if (index && command.engine && !command.knownAt && index.persist !== false) index.snapshot = exportIndex(index, documents);
       run.knownAt = knownAt;
       workspace.runs.push(run);
       return { runId: run.id, transitions: ["DETECTED", "ANALYZED"], sourceVersions: [run.beforeVersion, run.afterVersion],
         sourceHashes: [before.content_hash, after.content_hash], documents: run.corpus, changes: run.changes,
-        results: run.impacts, cycles: run.cycles, dependencies: run.dependencies, indexing: run.indexStats, searchVersion: run.obligationEvidence?.policy ?? "bm25-charcos-rrf/1", indexRestore: index?.state, asOf: run.asOf, knownAt };
+        results: run.impacts, cycles: run.cycles, dependencies: run.dependencies, indexing: run.indexStats, searchVersion: run.recovery?.policy ?? run.obligationEvidence?.policy ?? "bm25-charcos-rrf/1", indexRestore: index?.state, asOf: run.asOf, knownAt };
     }
     case "propose": {
       const run = must(workspace.runs.find(item => item.id === command.runId));
@@ -254,7 +271,7 @@ export async function execute(
       proposal.verification = await inspectProposal(workspace, proposal, today, now);
       return { proposalId: proposal.patch.proposal_id, runId: run.id, status: proposal.status,
         model: assessment?.model ?? null, modelVersion: assessment?.modelVersion ?? null,
-        promptVersion: assessment?.promptVersion ?? null, assessment, verification: proposal.verification, generator: "grounded-verbatim-substring/1", patch: proposal.patch };
+        promptVersion: assessment?.promptVersion ?? null, assessment, verification: proposal.verification, generator: proposal.span ? "grounded-span/2" : "grounded-verbatim-substring/1", patch: proposal.patch, span: proposal.span };
     }
     case "review": {
       const proposal = must(workspace.proposals.find(item => item.patch.proposal_id === command.proposalId));
@@ -275,6 +292,17 @@ export async function execute(
         if (command.decision === "edit") {
           if (command.text === undefined) throw new RegError(400, "REVIEW_TEXT_REQUIRED");
           validateManualText(command.text, proposal);
+          if (proposal.span) {
+            const { span } = proposal;
+            const original = proposal.patch.original_text;
+            const prefix = original.slice(0, span.start_offset);
+            const suffix = original.slice(span.end_offset);
+            if (!command.text.startsWith(prefix) || !command.text.endsWith(suffix) || command.text.length < prefix.length + suffix.length)
+              throw new RegError(422, "SPAN_RANGE_MISMATCH");
+            const doc = must(workspace.documents.find(item => item.document_id === proposal.patch.document_id && item.document_version === proposal.patch.document_version));
+            const part = must(doc.segments.find(item => item.segment_id === span.segment_id));
+            proposal.span = makeSpan(span.patch_id, doc, part, command.text, span.evidence_ids, span.change_reason);
+          }
           proposal.patch = patchSchema.parse({ ...proposal.patch, proposed_text: command.text });
           proposal.editedBy = actor.id;
           proposal.verification = await inspectProposal(workspace, proposal, today, now);

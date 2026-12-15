@@ -1,3 +1,6 @@
+import { useReviewClock } from "@/components/regulatory/useReviewClock";
+import { ReviewWorkspace, type CandidateDetail } from "@/components/regulatory/ReviewWorkspace";
+import type { RecordedDecision } from "@/lib/regulatory/queue";
 import { ObligationPanel, TwinFindings } from "@/components/regulatory/ObligationPanel";
 import type { regulatoryTwin } from "@/lib/regulatory/twin";
 import type { ReviewAction, ReviewMetrics } from "@/lib/regulatory/telemetry";
@@ -36,6 +39,9 @@ const errors: Record<string, string> = {
   SOURCE_UNAVAILABLE: "取得元に接続できません。URLまたは履歴IDを確認してください。",
   SOURCE_NOT_ALLOWED: "取得元のURLが対応範囲外です。", INVALID_INPUT: "入力形式を確認してください。",
   DOCUMENT_VERSION_CONFLICT: "文書の版が更新されています。再分析してください。",
+  CANDIDATE_DECISION_BLOCKS_REWRITE: "対象外・保留を解除してから修正してください。",
+  OVERLAPPING_SPAN: "同じ位置に別の修正案があります。先に内容を照合してください。",
+  SPAN_RANGE_MISMATCH: "指定した修正範囲を超えています。",
   CONCURRENT_UPDATE_RETRY: "別の操作が先に保存されました。内容を更新して再試行してください。",
   PROPOSAL_VERSION_CONFLICT: "修正案が更新されています。内容を確認してください。",
   COMPLEX_DOCX_PATCH: "書式を保持して反映できません。原本を確認して手動で修正してください。",
@@ -61,7 +67,7 @@ const diffNames: Record<string, string> = {
 };
 
 type Credentials = { token: string; org?: string; demo: boolean };
-type DashboardView = WorkspaceView & { bedrockEnabled: boolean; metricsEnabled?: boolean };
+type DashboardView = WorkspaceView & { bedrockEnabled: boolean; metricsEnabled?: boolean; reviewDecisions: RecordedDecision[]; sourceMonitor: {checkedAt: string | null; status: string | null}[] };
 type Tab = "overview" | "timeline" | "register" | "history";
 const tabs: { id: Tab; icon: string; label: string }[] = [
   { id: "overview", icon: "▦", label: "影響分析" }, { id: "register", icon: "▤", label: "文書・版の登録" },
@@ -111,6 +117,8 @@ function Changes({ before, after }: { before: string; after: string }) {
 }
 
 export default function RegulatoryPage() {
+  const [citationOpen, setCitationOpen] = useState(false);
+  const [reviewDetail, setReviewDetail] = useState<CandidateDetail | null>(null);
   const [measurement, setMeasurement] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<ReviewMetrics | null>(null);
   const [twinData, setTwinData] = useState<ReturnType<typeof regulatoryTwin> | null>(null);
@@ -142,6 +150,8 @@ export default function RegulatoryPage() {
     amendment_enforcement_date: string | null; amendment_promulgate_date: string | null }[]>([]);
   const [auditInfo, setAuditInfo] = useState<{ verified: boolean; events: { action: string; actor: string; timestamp: string; run_id: string }[] } | null>(null);
   const run = view?.run;
+  const selectedCandidate = run?.recovery?.candidates.find(item => item.id === reviewDetail?.id);
+  const canDecide = !!selectedCandidate && (auth?.demo || view?.access?.[selectedCandidate.documentId] === (view?.role === "reviewer" ? "approve" : "edit"));
   const active = run?.impacts.find(row => row.changeId + row.segmentId === selection);
   const change = run?.changes.find(item => item.id === (active?.changeId || changeSelection)) ?? run?.changes[0];
   const proposal = view?.proposals.find(item => item.patch.proposal_id === selectedProposal) || (active && view?.proposals.findLast(item => item.patch.segment_id === active.segmentId &&
@@ -161,6 +171,7 @@ export default function RegulatoryPage() {
   const node = view?.graph?.nodes.find(item => item.id === nodeId);
 
   useEffect(() => {
+    setCitationOpen(false);
     setWhy("");
     setConfirmed(false);
     setEdit(null);
@@ -172,6 +183,10 @@ export default function RegulatoryPage() {
     void call(auth, { action: "review_event", event, consent: true, sessionId: measurement,
       eventId: crypto.randomUUID(), ...details }).catch(() => {});
   }
+  const activeStage: ReviewAction = citationOpen ? "CITATION_REVIEW" : edit !== null ? "MANUAL_REVIEW" : proposal ? "PROPOSAL_REVIEW" :
+    (reviewDetail || selection) ? "IMPACT_SEARCH" : "AMENDMENT_REVIEW";
+  useReviewClock(!!auth && !!measurement && !!view?.metricsEnabled && !busy && tab === "overview", activeStage,
+    (event, durationMs) => track(event, { durationMs }));
   useEffect(() => {
     if (proposal?.patch.proposal_id) track("PROPOSAL_DISPLAY");
   }, [proposal?.patch.proposal_id]);
@@ -179,6 +194,10 @@ export default function RegulatoryPage() {
   const refresh = async (credentials: Credentials, runId?: string) => {
     const result: DashboardView = await (await call(credentials, { action: "view", ...(runId ? { runId } : {}) })).json();
     setView(result);
+    if (selectedCandidate && result.run?.id === run?.id) {
+      try { setReviewDetail(await (await call(credentials, { action: "candidate_detail", runId: result.run!.id, candidateId: selectedCandidate.id })).json()); }
+      catch { setReviewDetail(null); }
+    } else setReviewDetail(null);
     return result;
   };
 
@@ -206,6 +225,7 @@ export default function RegulatoryPage() {
       void call(auth, { action: "review_event", event: "ANALYSIS_RESULT", consent: true, sessionId: measurement,
         eventId: crypto.randomUUID(), durationMs, candidateCount: reloaded.run?.impacts.length ?? 0 }).catch(() => {});
     }
+    if (body.action === "candidate_decide" && body.decision === "OUT_OF_SCOPE") track("UNNEEDED");
     if (body.action === "review") {
       const action = body.decision === "edit" ? "EDIT" : body.decision === "approve" ? "APPROVE" :
         body.decision === "reject" ? "REJECT" : null;
@@ -214,14 +234,15 @@ export default function RegulatoryPage() {
     setMessage(success);
   });
 
-  const startDemo = () => during(async () => {
-    const { token } = await (await call(null, { action: "demo_start" })).json();
+  const startDemo = (scenario?: "workspace") => during(async () => {
+    const { token } = await (await call(null, { action: "demo_start", ...(scenario ? { scenario } : {}) })).json();
     const credentials = { token, demo: true };
+    if (scenario) await call(credentials, { action: "analyze", before: "demo-old", after: "demo-new", engine: "recovery" });
     await refresh(credentials);
     setAuth(credentials);
     setBefore("demo-old");
     setAfter("demo-new");
-    setMessage("架空の改定2版と業務文書3件を登録しました。");
+    setMessage(scenario ? "架空資料から確認キューを作成しました。" : "架空の改定2版と業務文書3件を登録しました。");
   });
 
   function login(event: FormEvent<HTMLFormElement>) {
@@ -329,7 +350,8 @@ export default function RegulatoryPage() {
         <div className={styles.welcome}>
           <div><p className={styles.kicker}>制度改定から文書改訂まで</p><h2>変更が必要な箇所を、<br />根拠から確認する。</h2>
             <p>改定前後の制度文書を比較し、業務文書の該当箇所を探します。管理者は修正案を確認してから反映できます。</p>
-            <button className={styles.primary} disabled={busy} onClick={startDemo}>デモを開始 <span aria-hidden>→</span></button>
+            <button className={styles.primary} disabled={busy} onClick={() => startDemo()}>デモを開始 <span aria-hidden>→</span></button>
+            <button className={styles.secondary} disabled={busy} onClick={() => startDemo("workspace")}>確認キューのデモ</button>
             <small>架空の制度とサンプル文書を使用します。</small>
           </div>
           <div className={styles.steps} aria-label="処理の流れ">
@@ -355,6 +377,11 @@ export default function RegulatoryPage() {
             ["承認済み", view.proposals.filter(item => Boolean(item.approvedHash)).length],
           ].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}
         </div>
+        {run?.recovery && <Panel title="対応状況">
+          <p>修正候補 {run.recovery.candidates.filter(item => item.tier === 1).length}件 · 未解決 {run.recovery.candidates.filter(item => item.tier < 3 && !view.reviewDecisions.some(row => row.candidateId === item.id && row.decision !== "ON_HOLD")).length}件 · 反映済み {view.proposals.filter(item => item.status === "VERIFIED").length}件</p>
+          <p className={styles.caption}>対応の目安 {targetReg?.effective_date ?? "未確認"} · 取得元の最終確認 {view.sourceMonitor.flatMap(item => item.checkedAt ? [item.checkedAt] : []).sort().at(-1) ?? "確認記録なし"}
+            {view.sourceMonitor.some(item => item.status === "ERROR") && " · 取得に失敗した資料があります"}</p>
+        </Panel>}
         <Panel title="比較する版" extra={targetReg && <span className={styles.caption}>施行日 {targetReg.effective_date ?? "未確認"}</span>}>
           <div className={styles.formGrid}>
             <label>改定前<select aria-label="改定前" value={before} onChange={event => setBefore(event.target.value)}><option value="">選択してください</option>
@@ -381,6 +408,11 @@ export default function RegulatoryPage() {
               })}>義務と文書の整合性を試算</button>
           </div>
           {view.role !== "viewer" && <div className={styles.actions}>
+            <button className={styles.secondary} disabled={busy || !before || !after || before === after} onClick={() => {
+              setSelection(""); setChangeSelection(""); setNodeId(""); setSelectedProposal(""); setReviewDetail(null);
+              return send({ action: "analyze", engine: "recovery", before, after, ...(validOn ? { validOn } : {}),
+                ...(knownAt ? { knownAt: knownAt + ":00+09:00" } : {}) }, "根拠を照合し、確認候補をまとめました。");
+            }}>{run?.recovery ? "確認キューを再分析（試験）" : "確認キューを作成（試験）"}</button>
             <button className={styles.secondary} disabled={busy || !before || !after || before === after} onClick={() => {
               setSelection(""); setChangeSelection(""); setNodeId(""); setSelectedProposal("");
               return send({ action: "analyze", engine: "evidence", before, after, ...(validOn ? { validOn } : {}),
@@ -480,6 +512,24 @@ export default function RegulatoryPage() {
               </div>}
           </Panel>}
           </>}
+          {run?.recovery && <ReviewWorkspace key={run.id} candidates={run.recovery.candidates} documents={view.documents}
+            decisions={view.reviewDecisions} detail={reviewDetail} busy={busy} complete={run.recovery.complete}
+            canDecide={canDecide}
+            onChoose={item => during(async () => {
+              const loaded = await (await call(auth, { action: "candidate_detail", runId: run.id, candidateId: item.id })).json();
+              setReviewDetail(loaded);
+            })}
+            onDecide={(candidateId, decision, expectedRevision) => send({ action: "candidate_decide", runId: run.id,
+              candidateId, decision, expectedRevision }, "確認状況を更新しました。")}
+            onProposal={item => {
+              setSelectedProposal(""); setSelection(item.changeId + item.segmentId);
+              document.getElementById("patch-review")?.scrollIntoView({ block: "center" });
+            }} />}
+          {measurement && view.metricsEnabled && <div className={styles.actions}>
+            <button className={styles.secondary} onClick={() => downloadFile({ action: "review_export", format: "json" })}>操作計測をJSONで出力</button>
+            <button className={styles.secondary} onClick={() => downloadFile({ action: "review_export", format: "csv" })}>操作計測をCSVで出力</button>
+          </div>}
+          <div id="patch-review" />
           <Panel title="確認・承認">
             {view.proposals.length > 0 && <label>修正案キュー<select value={proposal?.patch.proposal_id ?? ""}
               onChange={event => { setSelectedProposal(event.target.value); setSelection(""); }}>
@@ -491,7 +541,7 @@ export default function RegulatoryPage() {
             {!proposal && <p className={styles.empty}>文書別の影響箇所から修正案を確認できます。</p>}
             {proposal && <div className={styles.review}>
               <div className={styles.reviewHead}><strong>状態　{states[proposal.status]}</strong><span className={styles.caption}>{proposal.patch.change_reason}</span></div>
-              <details onToggle={event => { if (event.currentTarget.open) track("CITATION_OPEN"); }}><summary>根拠条項を確認</summary>{proposal.patch.source_citations.map(item => <p key={item.version_id}>
+              <details onToggle={event => { setCitationOpen(event.currentTarget.open); if (event.currentTarget.open) track("CITATION_OPEN"); }}><summary>根拠条項を確認</summary>{proposal.patch.source_citations.map(item => <p key={item.version_id}>
                 <strong>{item.version_id}</strong> · {item.path}<br />{item.quote}</p>)}{proposal.patch.risk_flags.some(flag => flag.startsWith("BEDROCK_")) &&
                 <p>モデルが追加確認を推奨しました。条文と業務上の適用条件を確認してください。</p>}</details>
               {!active && <Changes before={proposal.patch.original_text} after={proposal.patch.proposed_text} />}

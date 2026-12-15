@@ -17,7 +17,7 @@ export function workspaceView(fullState: Workspace, actor: Actor, runId?: string
     documents: currentDocs.map(({ raw: _raw, segments, ...doc }) => ({
       ...doc, title: actor.grants?.[doc.document_id] === "view" ? maskContact(doc.title) : doc.title, segmentCount: segments.length,
     })),
-    runs: state.runs.map(({ changes, impacts, obligationEvidence, dependencies, ...item }) => ({ ...item, changeCount: changes.length, impactCount: impacts.length })),
+    runs: state.runs.map(({ changes, impacts, obligationEvidence, dependencies, recovery, ...item }) => ({ ...item, changeCount: changes.length, impactCount: impacts.length })),
     run: run ? {
       ...run,
       dependencies: run.dependencies?.map(edge => ({ ...edge, evidence: maskContact(edge.evidence) })),
@@ -31,6 +31,7 @@ export function workspaceView(fullState: Workspace, actor: Actor, runId?: string
       }),
     } : null,
     proposals: state.proposals.map(proposal => ({ ...proposal, decisionHash: proposalHash(proposal),
+      span: actor.grants?.[proposal.patch.document_id] === "view" ? undefined : proposal.span,
       patch: actor.grants?.[proposal.patch.document_id] === "view" ? { ...proposal.patch,
         original_text: maskContact(proposal.patch.original_text), proposed_text: maskContact(proposal.patch.proposed_text),
       } : proposal.patch })),

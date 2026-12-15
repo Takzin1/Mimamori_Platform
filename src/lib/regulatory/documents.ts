@@ -271,24 +271,29 @@ export function editRange(before: string, after: string) {
 }
 
 export async function rewriteBytes(
-  doc: DocumentVersion, segment: Segment, replacement: string,
+  doc: DocumentVersion, segment: Segment, replacement: string, range?: import("./span").EditRange,
 ): Promise<Buffer> {
   const bytes = Buffer.from(doc.raw, "base64");
   if (sha(bytes) !== doc.content_hash || sha(segment.text) !== segment.content_hash)
     throw new RegError(409, "HASH_MISMATCH");
+  if (range && (!Number.isInteger(range.start) || !Number.isInteger(range.end) || range.start < 0 ||
+    range.end < range.start || range.end > segment.text.length ||
+    segment.text.slice(0, range.start) + range.text + segment.text.slice(range.end) !== replacement))
+    throw new RegError(422, "SPAN_RANGE_MISMATCH");
   if (doc.format === "pdf") throw new RegError(409, "PDF_ANNOTATION_ONLY");
   if (doc.format === "txt" || doc.format === "md") {
     const raw = utf8(bytes);
     const end = segment.source_offset + segment.text.length;
     if (raw.slice(segment.source_offset, end) !== segment.text) throw new RegError(409, "HASH_MISMATCH");
-    return Buffer.from(raw.slice(0, segment.source_offset) + replacement + raw.slice(end));
+    if (!range) return Buffer.from(raw.slice(0, segment.source_offset) + replacement + raw.slice(end));
+    return Buffer.from(raw.slice(0, segment.source_offset + range.start) + range.text + raw.slice(segment.source_offset + range.end));
   }
 
   const { files, tree, paragraphs, protectedPackage } = await openDocx(bytes);
   const paragraph = paragraphs[segment.paragraph_index];
   if (protectedPackage || !paragraph?.editable || paragraph.block.text !== segment.text)
     throw new RegError(422, "COMPLEX_DOCX_PATCH");
-  const { start, end, text } = editRange(segment.text, replacement);
+  const { start, end, text } = range ?? editRange(segment.text, replacement);
   if ([...paragraph.boundaries].some(boundary => start === end ? boundary === start : start < boundary && boundary < end))
     throw new RegError(422, "COMPLEX_DOCX_PATCH");
 

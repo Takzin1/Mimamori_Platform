@@ -4,7 +4,7 @@ import { canonical, id, isoDate, latest, RegError, sha, type Workspace } from ".
 import type { Actor } from "./workflow";
 
 export const analysisInput = z.object({
-  before: id, after: id, engine: z.literal("evidence").optional(), validOn: isoDate.optional(),
+  before: id, after: id, engine: z.enum(["evidence", "recovery"]).optional(), validOn: isoDate.optional(),
   knownAt: z.iso.datetime({ offset: true }).optional(),
 }).strict();
 export type AnalysisInput = z.infer<typeof analysisInput>;

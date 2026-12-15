@@ -17,6 +17,7 @@ export interface Observation {
   attempts: number;
   revisions: string[];
   durationMs: number;
+  analysisPairs?: { before: string; after: string }[];
 }
 
 export function registerWatch(state: Workspace, input: z.infer<typeof watchSource>, now: string) {
@@ -39,6 +40,7 @@ export function watchView(state: Workspace, now: string) {
     const success = recent.findLast(check => check.status !== "ERROR");
     const age = Date.parse(now) - Date.parse(success?.checkedAt ?? watch.registeredAt);
     return { ...watch, last: last ?? null, lastSuccessAt: success?.checkedAt ?? null,
+      pendingAnalysis: recent.filter(item => item.status === "CHANGED").slice(-6).flatMap(item => item.analysisPairs ?? []),
       due: !last || Date.parse(last.nextCheckAt) <= Date.parse(now), delayed: age > 24 * 60 * 60_000 };
   });
 }
@@ -84,13 +86,20 @@ export async function pollWatch(state: Workspace, key: string, now: string, tran
     revisions = [];
     failure = error.code;
   }
-  for (const item of revisions) state.regulations.push({ ...item, registered_at: now });
+  const pairs: { before: string; after: string }[] = [];
+  for (const item of revisions) {
+    const predecessor = state.regulations.filter(reg => reg.document_id === item.document_id && reg.source === item.source &&
+      (!item.effective_date || !reg.effective_date || reg.effective_date < item.effective_date))
+      .sort((a, b) => (b.effective_date ?? b.retrieved_at).localeCompare(a.effective_date ?? a.retrieved_at))[0];
+    if (predecessor) pairs.push({ before: predecessor.version_id, after: item.version_id });
+    state.regulations.push({ ...item, registered_at: now });
+  }
   const attempts = failure ? (previous?.status === "ERROR" ? previous.attempts + 1 : 1) : 0;
   const minutes = failure ? Math.min(240, 15 * 2 ** Math.min(4, attempts - 1)) : 12 * 60;
   const observation: Observation = {
     watchId: key, checkedAt: now, nextCheckAt: new Date(Date.parse(now) + minutes * 60_000).toISOString(),
     status: failure ? "ERROR" : revisions.length ? "CHANGED" : "UNCHANGED", error: failure, attempts,
-    revisions: revisions.map(item => item.version_id), durationMs: performance.now() - started,
+    revisions: revisions.map(item => item.version_id), durationMs: performance.now() - started, ...(pairs.length ? { analysisPairs: pairs } : {}),
   };
   observations.push(observation);
   return observation;

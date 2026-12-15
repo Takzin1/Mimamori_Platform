@@ -142,6 +142,7 @@ export type Status = "DETECTED" | "ANALYZED" | "PROPOSED" | "REVIEW_REQUIRED" |
   "APPROVED" | "REJECTED" | "APPLIED" | "VERIFIED" | "CONFLICT" | "ROLLED_BACK";
 export interface Proposal {
   patch: Patch;
+  span?: import("./span").SpanPatch;
   status: Status;
   runId: string;
   changeId: string;
@@ -161,6 +162,7 @@ export interface Run {
   knownAt?: string;
   dependencies?: import("./dependencies").Dependency[];
   indexStats?: import("./analysis").IndexStats;
+  recovery?: import("./recovery").Recovery;
   obligationEvidence?: import("./retrieval").RetrievalEvidence;
   corpus: { documentId: string; version: string }[];
   cycles: string[];
