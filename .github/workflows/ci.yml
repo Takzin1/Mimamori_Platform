@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test, build, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            aws/normalizer/package-lock.json
+            aws/escalator/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Install Lambda dependencies
+        run: |
+          npm ci --prefix aws/normalizer
+          npm ci --prefix aws/escalator
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Unit tests
+        run: |
+          npm test
+          npm run test:aws
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://db.test.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-build-only
+          SUPABASE_SERVICE_ROLE_KEY: synthetic-build-only
+        run: npm run build
+
+      - name: Dependency audit
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --omit=dev --audit-level=high --prefix aws/normalizer
+          npm audit --omit=dev --audit-level=high --prefix aws/escalator
+
+      - name: Setup AWS SAM
+        uses: aws-actions/setup-sam@v3
+
+      - name: Validate SAM template
+        run: sam validate --lint --template-file aws/template.yaml
+
+      - name: Build Lambda packages
+        run: sam build --template-file aws/template.yaml
+
+
+  db-invariants:
+    name: PostgreSQL atomic invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: mimamori_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mimamori_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: mimamori_ci
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Create Supabase-compatible roles
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+          SQL
+
+      - name: Apply canonical clean-install schema
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase-schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations_v1.9.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260731_aws_snow_ai.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260927_atomic_invariants.sql
+          psql -v ON_ERROR_STOP=1 -f db/20260927_production_readiness.sql
+
+      - name: Verify migration objects and privileges
+        run: |
+          psql -v ON_ERROR_STOP=1 -f db/verify_aws_snow_ai.sql
+          psql -v ON_ERROR_STOP=1 -f db/verify_20260927_atomic_invariants.sql
+
+      - name: Exercise DB invariants
+        run: |
+          psql -v ON_ERROR_STOP=1 -f db/test_20260927_atomic_invariants.sql
+          psql -v ON_ERROR_STOP=1 -f db/test_20260927_production_readiness.sql
